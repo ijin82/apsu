@@ -242,6 +242,7 @@ class MainActivity : ComponentActivity() {
         if (!configFile.exists()) {
             val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             val downloadPath = downloadDir.absolutePath
+            val defaultFolderName = getString(R.string.folders_default_download_name)
             val defaultJson = """
             {
                 "server_name": "${Build.MODEL}",
@@ -249,7 +250,7 @@ class MainActivity : ComponentActivity() {
                 "folders": [
                     {
                         "id": "downloads",
-                        "name": "Download",
+                        "name": "$defaultFolderName",
                         "path": "$downloadPath"
                     }
                 ],
@@ -349,7 +350,7 @@ fun ApsuMainScreen(
                     list.add(
                         SharedFolder(
                             id = item.optString("id", i.toString()),
-                            name = item.optString("name", "Folder"),
+                            name = item.optString("name", context.getString(R.string.folders_unknown_name)),
                             path = item.optString("path", ""),
                             isSync = item.optBoolean("is_sync", false)
                         )
@@ -366,7 +367,7 @@ fun ApsuMainScreen(
                         val dev = devsObj.optJSONObject(key)
                         if (dev != null) {
                             val token = dev.optString("token_hash", dev.optString("token", key))
-                            val dName = dev.optString("device_name", "Unknown PC")
+                            val dName = dev.optString("device_name", context.getString(R.string.paired_devices_unknown_name))
                             val createdAt = dev.optString("created_at", "")
                             val lastUsed = dev.optString("last_used", "")
                             dList.add(TrustedDeviceItem(token, dName, createdAt, lastUsed))
@@ -462,7 +463,7 @@ fun ApsuMainScreen(
             newFolderPath = path
             val base = File(path).name
             if (newFolderName.isBlank()) {
-                newFolderName = if (base.isEmpty() || base == "0") "Storage" else base
+                newFolderName = if (base.isEmpty() || base == "0") context.getString(R.string.folders_default_name) else base
             }
             showAddDialog = true
         }
@@ -1033,7 +1034,7 @@ fun ApsuMainScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // 1. Device Name Section (Название устройства)
+                    // 1. Device Name section
                     Column {
                         Text(
                             stringResource(R.string.settings_device_name_title),
@@ -1059,7 +1060,7 @@ fun ApsuMainScreen(
 
                     HorizontalDivider()
 
-                    // 2. Language Switcher Section (Переключатель языка)
+                    // 2. Language switcher section
                     Column {
                         Text(
                             stringResource(R.string.settings_language_title),
@@ -1094,7 +1095,7 @@ fun ApsuMainScreen(
 
                     HorizontalDivider()
 
-                    // 3. Theme Selector Section (Выбор цветовой темы)
+                    // 3. Theme selector section
                     Column {
                         Text(
                             stringResource(R.string.settings_theme_title),

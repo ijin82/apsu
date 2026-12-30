@@ -66,6 +66,12 @@
 - [ ] Language switch (English/Russian) updates the UI immediately and persists.
 - [ ] Every user-visible string is localized in both English and Russian; no
   hardcoded or missing string appears in either language.
+- [ ] In the English UI the language selector shows **Russian**; after switching to
+  Russian it shows the Russian-language name of the language.
+- [ ] The new fallbacks are localized in both locales: an untitled folder, an unnamed
+  paired computer, and the default shared folder on a fresh install.
+- [ ] Selecting a storage root as a folder name fallback shows the existing
+  localized `Storage` label.
 - [ ] System/Light/Dark theme selection applies correctly and persists.
 - [ ] Long folder names/paths and long device names do not break the layout.
 

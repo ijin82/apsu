@@ -143,7 +143,7 @@ Coordination notes:
 ## Iteration Overview
 
 - [x] **Iteration 0** — Foundation: `AGENTS.md`, `DEV_PLAN.md`, `MANUAL_TESTS.md`, language and testing policies.
-- [ ] **Iteration 1** — English-only source audit and cleanup.
+- [x] **Iteration 1** — English-only source audit and cleanup (manual verification pending).
 - [ ] **Iteration 2** — Core (`core/`) automated test coverage.
 - [ ] **Iteration 3** — CLI/daemon (`cli/`) automated test coverage.
 - [ ] **Iteration 4** — Android unit-test foundation and pure-logic extraction.
@@ -183,25 +183,39 @@ initial development plan.
 
 ---
 
-## Iteration 1 — English-Only Source Audit & Cleanup (Planned)
+## Iteration 1 — English-Only Source Audit & Cleanup (Implemented; manual verification pending)
 
 **Goal:** Make the repository fully compliant with the language policy without
 changing user-facing localization content.
 
 **Changes:**
 
-- [ ] Replace the Russian comments in `MainActivity.kt` with English equivalents.
-- [ ] Scan all Go, Kotlin, JavaScript, shell, XML, Gradle, and Markdown files for
-  non-English comments or prose. Keep locale resource files (`values-ru/**`) as-is.
-- [ ] Review hardcoded user-facing strings and move any missing ones to string
-  resources in all locales.
-- [ ] Add a documented, repeatable grep-based language audit (script or command in
-  `AGENTS.md`) that ignores localization resources.
+- [x] Replace the Russian comments in `MainActivity.kt` with English equivalents.
+- [x] Scan all Go, Kotlin, JavaScript, shell, XML, Gradle, and Markdown files for
+  non-English comments or prose. Keep localized UI string values in
+  `values-ru/**` as-is (comments in those files must still be English).
+- [x] Translate the Russian XML comments in `values-ru/strings.xml` to English while
+  keeping the localized UI string values intact.
+- [x] Change the default (English) language-selector label to `Russian`; the Russian
+  locale continues to show the Russian-language name.
+- [x] Review hardcoded user-facing strings and move missing ones to string resources
+  in both locales: untitled-folder fallback, unknown-PC fallback, and the default
+  shared folder name. The empty-name fallback in the folder picker now uses the
+  existing `folders_default_name` resource.
+- [x] Add `scripts/check_language.sh`, a repeatable git-aware language audit that
+  accepts non-Latin text only inside localized `<string>` elements. It was verified
+  to fail on a deliberate Cyrillic test line and to pass on the current tree.
+- [x] Document the audit command in `AGENTS.md`.
 
 **Verification:**
 
-- [ ] Language audit reports no non-English text outside locale resources.
-- [ ] Android app still builds (`./gradlew assembleDebug`).
+- [x] `./scripts/check_language.sh` reports no non-English text outside localized
+  string resources.
+- [x] Android build passes: `./gradlew testDebugUnitTest assembleDebug`
+  (`testDebugUnitTest` is `NO-SOURCE` because the unit-test foundation is
+  Iteration 4; the existing deprecation warnings in `ApsuService.kt` are unchanged).
+- [x] Go tests pass in both modules and the local desktop install completed
+  (`install_linux.sh install`; daemon active).
 - [ ] Manual check: English and Russian UI strings still render correctly.
 
 ---

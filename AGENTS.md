@@ -157,6 +157,9 @@ cd core && gofmt -l . && go vet ./... && go test ./...
 # Go CLI / daemon
 cd cli && gofmt -l . && go vet ./... && go test ./...
 
+# Language policy audit (fails on non-English text outside localized strings)
+./scripts/check_language.sh
+
 # Android unit tests and debug build (requires Android SDK/JDK)
 cd android && ./gradlew testDebugUnitTest assembleDebug
 

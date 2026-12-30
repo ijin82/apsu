@@ -31,6 +31,8 @@
     <string name="folders_sync_target_badge">Sync Target</string>
     <string name="folders_delete_cd">Delete Folder</string>
     <string name="folders_default_name">Storage</string>
+    <string name="folders_unknown_name">Folder</string>
+    <string name="folders_default_download_name">Download</string>
 
     <!-- Add Folder Dialog -->
     <string name="dialog_share_folder_title">Share Folder</string>
@@ -49,7 +51,7 @@
 
     <string name="settings_language_title">Language</string>
     <string name="settings_lang_en">English</string>
-    <string name="settings_lang_ru">Русский</string>
+    <string name="settings_lang_ru">Russian</string>
 
     <string name="settings_theme_title">Theme</string>
     <string name="settings_theme_system">System Default</string>
@@ -67,6 +69,7 @@
 
     <!-- Paired Devices -->
     <string name="paired_devices_title">Paired Computers</string>
+    <string name="paired_devices_unknown_name">Unknown PC</string>
     <string name="paired_devices_empty">No computers paired yet. Tap \'Pair PC\' to connect.</string>
     <string name="paired_devices_revoke">Revoke</string>
     <string name="paired_devices_revoke_confirm_title">Revoke Access?</string>

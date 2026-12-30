@@ -1,10 +1,10 @@
 <resources>
     <string name="app_name">apsu</string>
 
-    <!-- Верхняя панель -->
+    <!-- Top Bar -->
     <string name="settings_title">Настройки</string>
 
-    <!-- Карточки разрешений -->
+    <!-- Permissions Cards -->
     <string name="perm_storage_title">Требуется доступ к хранилищу</string>
     <string name="perm_storage_desc">Для доступа к файлам в папках «Загрузки», «Фото» и др., созданным другими приложениями, предоставьте «Доступ ко всем файлам».</string>
     <string name="perm_storage_button">Предоставить доступ в 1 касание</string>
@@ -13,7 +13,7 @@
     <string name="perm_battery_desc">Чтобы связь не прерывалась при переключении приложений, разрешите Apsu работать в фоне.</string>
     <string name="perm_battery_button">Разрешить фоновую работу</string>
 
-    <!-- Карточка сервера -->
+    <!-- Server Card -->
     <string name="server_running">Сервер: Запущен</string>
     <string name="server_stopped">Сервер: Остановлен</string>
     <string name="server_device_name">Имя устройства: %1$s</string>
@@ -24,15 +24,17 @@
     <string name="pairing_pin_title">PIN</string>
     <string name="btn_dismiss">Скрыть</string>
 
-    <!-- Секция общих папок -->
+    <!-- Shared Folders Section -->
     <string name="folders_title">Общие папки</string>
     <string name="folders_add_btn">Добавить</string>
     <string name="folders_empty">Нет общих папок. Нажмите «+ Добавить папку», чтобы выбрать каталог.</string>
     <string name="folders_sync_target_badge">Синхронизация</string>
     <string name="folders_delete_cd">Удалить папку</string>
     <string name="folders_default_name">Хранилище</string>
+    <string name="folders_unknown_name">Папка</string>
+    <string name="folders_default_download_name">Загрузки</string>
 
-    <!-- Диалог добавления папки -->
+    <!-- Add Folder Dialog -->
     <string name="dialog_share_folder_title">Открыть доступ к папке</string>
     <string name="dialog_folder_name_label">Имя папки</string>
     <string name="dialog_path_label">Путь: %1$s</string>
@@ -42,7 +44,7 @@
     <string name="btn_add">Добавить</string>
     <string name="btn_cancel">Отмена</string>
 
-    <!-- Диалог настроек -->
+    <!-- Settings Dialog -->
     <string name="settings_device_name_title">Название устройства</string>
     <string name="settings_device_name_hint">Отображается на компьютере при поиске</string>
     <string name="settings_device_name_running">Остановите сервер для изменения имени</string>
@@ -59,7 +61,7 @@
     <string name="settings_version_label">Версия</string>
     <string name="btn_close">Закрыть</string>
 
-    <!-- Уведомления службы -->
+    <!-- Service Notifications -->
     <string name="notification_channel_name">Служба обмена файлами Apsu</string>
     <string name="notification_channel_desc">Поддерживает файловый сервер Apsu активным в фоновом режиме</string>
     <string name="notification_title">Apsu запущен</string>
@@ -67,6 +69,7 @@
 
     <!-- Paired Devices -->
     <string name="paired_devices_title">Сопряжённые компьютеры</string>
+    <string name="paired_devices_unknown_name">Неизвестный ПК</string>
     <string name="paired_devices_empty">Нет сопряжённых компьютеров. Нажмите «Подключить ПК» для спаривания.</string>
     <string name="paired_devices_revoke">Отозвать</string>
     <string name="paired_devices_revoke_confirm_title">Отозвать доступ?</string>
