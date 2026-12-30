@@ -1,0 +1,269 @@
+# Manual Testing Checklist — Apsu (Android Phone Sync Utility)
+
+> Use this checklist for behavior that cannot be fully covered by headless automated
+> tests. Automated tests are required wherever possible; add items here only for
+> behavior that depends on a real Android device, GNOME Shell session, desktop
+> services, or interactive UI.
+
+## How to Use
+
+- Mark an item `- [x]` only after you have verified it on the relevant real
+  environment (physical device, GNOME session, systemd user session).
+- Record the environment when it matters (Android version/device, GNOME Shell
+  version, distro).
+- When a feature/fix adds manual-only behavior, add a checklist item in the same
+  change and link it to the relevant `DEV_PLAN.md` iteration.
+- Prefer turning any repeatable manual check into an automated test in `core/`,
+  `cli/`, `android/app/src/test/`, or the GNOME helper test module.
+
+---
+
+## 1. Android Application
+
+### Permissions and Setup
+- [ ] First launch shows the required storage-permission card and the grant button
+  works for the target Android version.
+- [ ] Background/battery-optimization card opens the correct system settings page
+  and the permission state refreshes after returning to the app.
+- [ ] Storage Access Framework picker opens; choosing a folder adds it to the shared
+  folder list and persists after app restart.
+- [ ] Selecting the root of internal storage (`/storage/emulated/0`) as a normal
+  shared folder behaves as documented.
+- [ ] Selecting the root of internal storage as a **syncable folder** is rejected
+  with the documented error; no broken sync target is saved.
+
+### Server Lifecycle and Background Work
+- [ ] Start Server starts the local server, updates the running indicator, and
+  reveals the 6-digit pairing PIN.
+- [ ] Stop Server stops it and the PIN disappears; the device stops appearing in
+  mDNS discovery on the desktop.
+- [ ] Device name cannot be changed while the server is running (or the app clearly
+  prevents/guards the change as designed).
+- [ ] Foreground service notification appears while the server runs; stopping the
+  server removes it.
+- [ ] Server survives switching apps and screen lock for an extended period
+  (background execution works).
+- [ ] Server can be stopped and restarted repeatedly without a stale state.
+
+### Shared Folders and Sync Targets
+- [ ] Add Folder dialog accepts a folder name and path, persists the folder, and
+  displays it with its sync badge when applicable.
+- [ ] Removing a folder removes it from the list/config without deleting files on
+  the device.
+- [ ] Sync-target warning text is shown when enabling the syncable checkbox.
+- [ ] Syncable folder configuration persists across app restart.
+
+### Paired Devices
+- [ ] A PC that pairs with the correct PIN appears in the paired-devices list with
+  its name and last-used value.
+- [ ] Revoking a device removes it from the list, invalidates its token for WebDAV
+  access, and persists after restart.
+- [ ] Revoke confirmation dialog explains the consequence; cancel leaves the device
+  active.
+- [ ] A wrong PIN does not create a paired device and shows an error.
+
+### UI / Localization / Theme
+- [ ] Language switch (English/Russian) updates the UI immediately and persists.
+- [ ] Every user-visible string is localized in both English and Russian; no
+  hardcoded or missing string appears in either language.
+- [ ] System/Light/Dark theme selection applies correctly and persists.
+- [ ] Long folder names/paths and long device names do not break the layout.
+
+---
+
+## 2. Core Engine and JNI on Android
+
+These checks require the Go core compiled into `libapsuserver.so` and loaded by the
+APK. Run them at least for every produced ABI.
+
+- [ ] `arm64-v8a` APK loads the native library on a physical ARM64 device.
+- [ ] `armeabi-v7a` APK loads the native library on a 32-bit ARM device/emulator
+  (when produced).
+- [ ] `x86_64` APK loads the native library on an x86_64 emulator (when produced).
+- [ ] Server announces itself via mDNS and is discoverable by `apsu scan` on the
+  same Wi-Fi network.
+- [ ] Pairing over the local network returns a token; PIN expiry and wrong-PIN
+  behavior match the documented behavior.
+- [ ] WebDAV requests without a valid token are rejected; valid tokens can list and
+  transfer files only inside shared folders.
+- [ ] Attempts to access paths outside a shared folder (including `..` segments and
+  symlinks where applicable) are rejected.
+- [ ] TLS connection works with the generated/expected certificate and the
+  certificate fingerprint shown to the desktop matches.
+- [ ] Server shutdown releases ports and mDNS announcement cleanly; a restart on the
+  same network succeeds.
+
+---
+
+## 3. CLI and D-Bus Daemon
+
+Run on a Linux desktop with a running `apsu` user service unless a command is
+explicitly expected to work offline.
+
+- [ ] `apsu scan` discovers an active Android server on the LAN and prints the
+  expected device details.
+- [ ] `apsu pair` with the correct PIN saves/persists the pairing and device name;
+  wrong PIN and expired PIN produce clear errors.
+- [ ] `apsu mount` mounts the chosen device via GVfs and the mount is visible in
+  Nautilus / `gio mount -l`.
+- [ ] `apsu unmount` unmounts cleanly and releases the GVfs mount.
+- [ ] `apsu status` reports daemon, discovered devices, and mount state accurately.
+- [ ] `apsu daemon` runs the D-Bus service and the GNOME extension can call it.
+- [ ] `apsu sync` with `--map "RemoteFolder=/local/path"` performs one-way
+  desktop → phone sync; only new/changed files upload and subdirectories mirror
+  correctly.
+- [ ] Sync deletions remove files/folders on the phone that were removed on the
+  desktop, as documented.
+- [ ] Sync refuses dangerous source paths (`/`, `/home`, `~`, `/etc`, `/usr`).
+- [ ] Sync with an invalid mapping prints a clear error and exits without partial
+  destructive changes.
+- [ ] `apsu service install/start/stop/restart/status/uninstall` work as documented.
+- [ ] Disabling autostart (`systemctl --user disable apsu.service`) leaves the daemon
+  off at login and the Quick Settings toggle off; enabling/starting it manually
+  works.
+- [ ] Client config and keyring storage persist across restarts; migration from the
+  older config format works (remove/rename the new config and verify readable
+  legacy behavior).
+- [ ] Two running Apsu clients/daemons do not corrupt pairing/config state.
+
+---
+
+## 4. GNOME Shell Extension
+
+Test on each GNOME Shell version available (target range 45–48).
+
+- [ ] Extension installs with the expected UUID (`apsu@ijin82.github.com`), appears
+  enabled, and produces no errors in the GNOME Shell log after login.
+- [ ] Only one Apsu extension is present after installation: the legacy
+  `apsu@ijin.github.io` copy is absent/disabled, so there is no duplicate top-bar
+  indicator.
+- [ ] Top-bar indicator appears and reflects offline/discovered/mounted/syncing
+  states.
+- [ ] Quick Settings tile shows the same status and can start/stop the daemon.
+- [ ] Device submenu lists discovered devices and updates when a phone joins/leaves
+  the network.
+- [ ] **Pair Phone…** dialog opens, accepts a 6-digit PIN, shows success, and
+  displays errors for wrong/expired PINs.
+- [ ] **Mount** mounts the selected device via the daemon and opens the expected
+  folder in Nautilus.
+- [ ] **Open in Nautilus** opens the already-mounted device.
+- [ ] **Unmount** releases the mount and updates the indicator.
+- [ ] **Sync Settings…** lists syncable remote folders, allows editing local
+  mappings, and saves them.
+- [ ] **Sync Now** starts sync, shows progress/status, and returns to idle on
+  success or failure with a visible error.
+- [ ] Dialog/menu cleanup: closing dialogs, disabling/re-enabling the extension, and
+  logging out do not leave dangling timeouts, signals, or D-Bus proxies.
+- [ ] Extension source passes GNOME review expectations (metadata, no forbidden
+  imports, English UI text) — check with the packaging script and reviewer
+  checklist.
+
+---
+
+## 5. End-to-End Desktop ↔ Phone Flows
+
+- [ ] Fresh install on both sides: phone server starts, desktop discovers it, pairing
+  succeeds, mount works, and a file can be transferred via WebDAV/Nautilus.
+- [ ] Phone changes Wi-Fi network or IP; desktop refreshes discovery and can pair/
+  mount the new address.
+- [ ] Phone goes offline while mounted; desktop shows an error and recovers when the
+  phone returns.
+- [ ] One-way sync from an empty desktop folder removes the mapped phone folder
+  contents as designed (verify this only on a disposable test folder).
+- [ ] One-way sync propagates file modifications, new files, and deletions while
+  leaving unrelated phone files outside the mapped folder untouched.
+- [ ] Large file transfer over local Wi-Fi completes without truncation; progress
+  status is accurate.
+- [ ] Sync source with nested directories mirrors the directory structure.
+- [ ] Interrupting sync (network drop/app switch) leaves the phone target in a
+  recoverable state and a rerun converges.
+
+---
+
+## 6. Cross-Cutting Checks
+
+- [ ] No PIN, bearer token, keyring value, or sensitive config content is printed to
+  logs/console or notifications in normal or debug-visible flows.
+- [ ] Release bundle from `scripts/build_release.sh` installs and runs; version
+  strings shown by CLI, Android app, and extension are consistent.
+- [ ] `scripts/install_linux.sh install` deploys CLI, systemd unit, and extension;
+  `uninstall` removes them cleanly without removing unrelated user data.
+- [ ] Application works with no internet connection (local LAN only).
+- [ ] English-only source policy: no Russian prose outside locale resources; both
+  English and Russian localized UIs remain complete.
+
+---
+
+## 7. Reported Problems — Regression Checks (Planned)
+
+These checks correspond to BUG-1…BUG-4 in `DEV_PLAN.md` (Iterations 8–11). Run them
+after the respective iteration is implemented; they are not expected to pass before
+that work is done.
+
+### BUG-1 — Sync from Symlinked Folders
+- [ ] Map a sync folder to a **symlink pointing to a real directory** (not the real
+  path), run `apsu sync`, and verify files are created/updated/deleted on the phone
+  exactly as with a direct mapping.
+- [ ] Verify sync counts and the log show the configured mapping path and the
+  resolved behavior correctly.
+- [ ] Put a symlinked subdirectory inside the source that resolves to another
+  directory inside the source; verify its contents sync according to the chosen
+  policy without recursion errors.
+- [ ] Put a symlink inside the source that points outside the source root and a
+  broken symlink; verify they are skipped and visibly logged, not uploaded.
+- [ ] Verify a source containing only broken/unsupported links cannot cause remote
+  files to be mass-deleted.
+
+### BUG-2 — Background Connection and Disconnect Visibility
+- [ ] Start the Android server, switch to another app, wait at least 10 minutes
+  (including screen lock), then verify the desktop still discovers/mounts the phone
+  and can transfer a file.
+- [ ] While the server is running in the background, check the ongoing notification
+  remains present and accurately reflects running state.
+- [ ] Switch Wi-Fi networks / toggle Wi-Fi off and on; verify the connection
+  recovers automatically (or the app clearly reports that it is lost).
+- [ ] While the phone is unreachable (Wi-Fi off, app stopped, phone asleep), verify
+  the desktop shows disconnected/connection-lost state, not a healthy idle state.
+- [ ] While the desktop is unreachable/closed, verify the phone shows the
+  corresponding connection/last-seen state.
+- [ ] Stop and restart the server, force-stop/relaunch the app, and verify the
+  server state and UI recover without stale "running" indicators.
+
+### BUG-3 — Sync Progress on the Phone
+- [ ] Start a multi-file/multi-folder sync from the desktop; while it runs, the
+  phone app shows an active sync state with current activity/counters.
+- [ ] Switch the phone to another app during sync; the foreground notification
+  continues to show sync progress (or a clear active state).
+- [ ] After sync completes, the phone shows the completed result and counts; the
+  active state clears.
+- [ ] Interrupt sync (disable Wi-Fi / stop server); the phone does not remain stuck
+  on "in progress" and shows an interrupted/stale result.
+
+### BUG-4 — Sync History / Log Visibility
+- [ ] Run a session that creates, updates, and deletes files and creates/deletes
+  directories; verify the desktop CLI/extension history lists the session and each
+  operation type and path.
+- [ ] Verify the same session and entries are visible on the phone's Sync History
+  screen, including session status and folder names.
+- [ ] Verify sessions with skipped items and errors are shown with their reasons.
+- [ ] Restart the phone app and desktop CLI/extension; recent sessions survive and
+  old sessions rotate out according to the configured limit.
+- [ ] Verify history/log files and UI never display PINs, bearer tokens, or keyring
+  secrets, and log files retain restricted permissions.
+
+---
+
+## Known Manual-Only Areas (Keep Updated)
+
+The following areas are currently not covered by automated tests and must be
+checked manually until automated coverage is added:
+
+- Android Compose UI, SAF picker, runtime permission flows, foreground-service
+  lifecycle, and real-device JNI/native library loading.
+- GNOME Shell indicator/Quick Settings/dialog interactions and compatibility across
+  GNOME 45–48.
+- D-Bus/systemd/GVfs integration and real network discovery (mDNS), pairing,
+  TLS/WebDAV transfers, and one-way sync behavior.
+
+The planned automated-test work for the remaining Go packages, Android pure logic,
+and GNOME helper modules is tracked in `DEV_PLAN.md` (Iterations 2–5).

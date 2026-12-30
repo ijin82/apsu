@@ -1,0 +1,602 @@
+# Development Plan — Apsu (Android Phone Sync Utility)
+
+This plan tracks the iterative development and quality work for **Apsu**, a monorepo
+containing:
+
+- **`core/`** — Go WebDAV engine, pairing/auth, TLS, mDNS, config storage, JNI bridge.
+- **`cli/`** — Go `apsu` CLI and `org.apsu.Daemon` D-Bus user service.
+- **`android/`** — Kotlin + Jetpack Compose Android app.
+- **`gnome-extension/`** — GNOME Shell 45–48 extension.
+
+**Workflow rule:** Complete one iteration at a time. Implement and test → update
+`DEV_PLAN.md` → add unchecked `MANUAL_TESTS.md` items → install locally (CLI/daemon,
+GNOME extension reload where possible, Android APK via `adb` or reported path) →
+report what the user can manually verify → after confirmation tick the manual items
+and make a separate docs commit. Commit code after automated tests pass and local
+installation is done, before the user's manual verification. See `AGENTS.md` §5 for
+the full rules.
+
+---
+
+## Accepted Design Decisions
+
+- **Language:** All code, comments, commit messages, scripts, and documentation are
+  written in English. Only locale-specific Android string resources (currently
+  `values-ru/strings.xml`) may contain non-English text. **Russian is a first-class
+  Android UI language and must be preserved**; every user-visible Android string must
+  exist in both English and Russian, and the in-app language switcher must keep
+  working.
+- **Testing:** Automated tests are required wherever technically possible. Behavior
+  that cannot be automated must be documented as a checklist item in
+  `MANUAL_TESTS.md`.
+- **Modules:** Keep the Go core, Go CLI/daemon, Android app, and GNOME extension
+  separated by their existing interfaces (HTTP/WebDAV, D-Bus, JNI). Cross-component
+  API changes must update all affected sides in one change.
+- **GNOME extension identity:** The canonical UUID is `apsu@ijin82.github.com`.
+  Older releases used `apsu@ijin.github.io`; the installer disables and removes that
+  legacy copy so only one Apsu extension is present. A first-time install of the
+  canonical UUID needs one GNOME session restart; later updates use
+  `ReloadExtension`/disable-enable.
+- **Versions:** Do not bump versions automatically; bump only when the user explicitly
+  asks, and keep CLI, Android, GNOME metadata, tags, and release scripts consistent.
+- **Deliverables:** Code changes come with tests; documentation is updated in the
+  same change.
+
+---
+
+## Current Baseline (Initial Audit)
+
+Verified on the current checkout:
+
+| Component | Build/test tooling | Existing automated tests | Baseline coverage |
+|---|---|---|---|
+| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/server` VFS | auth 92.0%, server 65.4% |
+| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/keyring`, `internal/mount`, `internal/sync` | client 15.1%, keyring 70.5%, mount 22.2%, sync 69.8% |
+| `android/` | Gradle/Kotlin + Compose; `assembleDebug` | None (no `src/test` or `src/androidTest` sources; no unit-test dependencies declared) | 0% automated |
+| `gnome-extension/` | GJS; `package_gnome_extension.sh` | None | 0% automated |
+| `scripts/` | Bash | None | 0% automated |
+
+Known gaps found during the initial audit:
+
+- Russian code comments remain in `android/app/src/main/java/io/github/ijin/apsu/MainActivity.kt`
+  (three section comments); localized `values-ru/strings.xml` content is legitimate.
+- Go packages without tests: `core/internal/storage`, `core/internal/discovery`,
+  `core/cmd/server`, `cli/internal/dbus`, `cli/internal/discovery`, `cli/cmd/apsu`.
+- Android config parsing/serialization and folder-validation logic is embedded in
+  `MainActivity` composable code, which makes unit testing difficult.
+- GNOME extension logic is monolithic in `extension.js`; pure helpers are not
+  separated from GNOME Shell-specific code.
+- There is no single documented test command or CI quality gate covering all
+  components.
+- Default CLI/Android version strings (`1.4.1`) do not match the latest git tag
+  (`v1.5.1`), though release scripts override versions at build time; this needs a
+  deliberate policy/audit before any version bump.
+
+---
+
+## Test Coverage Strategy
+
+Coverage is tracked per component and per package. Packages with no tests count as
+0% and are explicit gaps to close.
+
+Rules:
+
+- **Every bug fix includes a regression test** that fails before the fix and passes
+  after it wherever the behavior can be automated. If it cannot be automated
+  (real device, GNOME Shell session, systemd/GVfs), add a manual item to
+  `MANUAL_TESTS.md` and record why in the iteration.
+- **New or changed logic must be covered** by tests in the same change; a change that
+  lowers coverage or leaves a new untested branch is not complete.
+- Go tests run with the race detector (`go test -race ./...`); HTTP/storage tests use
+  `httptest`, temporary directories, and injected fakes instead of real devices or
+  networks.
+- Android and GNOME tests cover pure logic; UI, SAF, JNI, and Shell integration stay
+  manual until an emulator/mock harness is explicitly planned.
+- Coverage thresholds are enforced by the unified test runner/CI (Iterations 6 and
+  12): coverage must not drop below the recorded baseline.
+
+Initial targets (to be revisited after Iterations 2–5 establish the real baseline):
+
+| Component | Measurement | Current baseline | Initial target |
+|---|---|---|---|
+| `core/` | `go test -cover` | auth 92.0%, server 65.4%; storage, discovery, cmd 0% | overall ≥70%; auth ≥90%; server ≥80%; storage ≥80%; discovery/cmd logic covered |
+| `cli/` | `go test -cover` | client 15.1%, keyring 70.5%, mount 22.2%, sync 69.8%; dbus, discovery, cmd 0% | overall ≥60%; sync ≥80%; keyring ≥75%; client/mount ≥60%; dbus/discovery/cmd >0% |
+| `android/` | JUnit + JaCoCo (to be added) | 0% (no unit tests) | pure Kotlin logic ≥70%; UI/device flows manual |
+| `gnome-extension/` | Node test runner coverage (to be added) | 0% (no tests) | extracted helper modules ≥70%; Shell UI manual |
+| `scripts/` | shellcheck + script tests (to be added) | 0% | critical argument/path-safety logic tested; destructive paths dry-run |
+
+Example coverage commands:
+
+```bash
+cd core && go test -coverprofile=coverage.out ./... && go tool cover -func=coverage.out
+cd cli && go test -coverprofile=coverage.out ./... && go tool cover -func=coverage.out
+cd android && ./gradlew testDebugUnitTest jacocoTestReport
+node --test --experimental-test-coverage
+```
+
+---
+
+## Reported Problems / Open Defects
+
+The following issues were reported by the user during the initial planning phase.
+They are scheduled as Iterations 8–11 and must not be considered fixed until the
+corresponding iteration is completed and verified.
+
+| ID | Reported problem | Impact | Planned iteration |
+|---|---|---|---|
+| BUG-1 | A sync mapping that points to a **symlink of a folder** (rather than a physical folder path) is not synced, or is synced incompletely. | Sync silently does nothing or misses parts of the source tree. | Iteration 8 |
+| BUG-2 | The Android app loses its connection to the PC when the user switches from Apsu to any other app. The disconnect is not visible on the PC or on the phone. The connection must be kept alive while the app runs in the background. | Mounts/transfers/sync stop working; the user cannot tell that the link is gone. | Iteration 9 |
+| BUG-3 | The phone shows no indication that a sync is currently in progress. | The user cannot tell whether files are being transferred or whether sync is stuck. | Iteration 10 |
+| BUG-4 | There is nowhere to see the sync log (session history and per-operation entries such as added/deleted files and created/deleted folders). | No audit trail of what a sync session changed; difficult to diagnose sync problems. | Iteration 11 |
+
+Coordination notes:
+
+- Iterations 10 and 11 share a sync-session protocol and state model; implement the
+  session API/state first (Iteration 10), then persist and display the full history
+  (Iteration 11).
+- Iteration 9's connection reliability work affects the phone's ability to report
+  progress and logs; land the background-connection fixes before relying on
+  long-running sync sessions.
+
+---
+
+## Iteration Overview
+
+- [x] **Iteration 0** — Foundation: `AGENTS.md`, `DEV_PLAN.md`, `MANUAL_TESTS.md`, language and testing policies.
+- [ ] **Iteration 1** — English-only source audit and cleanup.
+- [ ] **Iteration 2** — Core (`core/`) automated test coverage.
+- [ ] **Iteration 3** — CLI/daemon (`cli/`) automated test coverage.
+- [ ] **Iteration 4** — Android unit-test foundation and pure-logic extraction.
+- [ ] **Iteration 5** — GNOME extension testability.
+- [ ] **Iteration 6** — Unified test runner and CI quality gate.
+- [ ] **Iteration 7** — Cross-component manual verification pass (device + GNOME 45–48).
+- [ ] **Iteration 8** — Sync sources through symlinked folders (BUG-1).
+- [ ] **Iteration 9** — Persistent Android background connection and disconnect visibility (BUG-2).
+- [ ] **Iteration 10** — Live sync progress on the phone (BUG-3).
+- [ ] **Iteration 11** — Sync session history/log visibility (BUG-4).
+- [ ] **Iteration 12** — Broadened automated coverage, fuzz/race tests, and coverage reporting.
+
+---
+
+## Iteration 0 — Foundation (Completed)
+
+**Goal:** Establish repository-wide language, architecture, and testing rules and an
+initial development plan.
+
+**Changes:**
+
+- [x] Create `AGENTS.md` with English-only policy, component boundaries, coding
+  conventions, testing requirements, verification commands, and workflow rules.
+- [x] Create `DEV_PLAN.md` with the initial audit baseline, accepted decisions, and
+  planned iterations.
+- [x] Create `MANUAL_TESTS.md` with the initial manual verification checklist for
+  behavior that cannot be fully covered by headless automated tests.
+- [x] Record the baseline Go test results and identify untested areas.
+- [x] Migrate the local GNOME extension from the legacy UUID `apsu@ijin.github.io`
+  to the canonical `apsu@ijin82.github.com`, and make `install_linux.sh` remove the
+  legacy copy automatically.
+
+**Verification:**
+
+- `core` and `cli` `go test ./...` pass on the current checkout.
+- Documents use English only and reference actual paths/commands in the repository.
+
+---
+
+## Iteration 1 — English-Only Source Audit & Cleanup (Planned)
+
+**Goal:** Make the repository fully compliant with the language policy without
+changing user-facing localization content.
+
+**Changes:**
+
+- [ ] Replace the Russian comments in `MainActivity.kt` with English equivalents.
+- [ ] Scan all Go, Kotlin, JavaScript, shell, XML, Gradle, and Markdown files for
+  non-English comments or prose. Keep locale resource files (`values-ru/**`) as-is.
+- [ ] Review hardcoded user-facing strings and move any missing ones to string
+  resources in all locales.
+- [ ] Add a documented, repeatable grep-based language audit (script or command in
+  `AGENTS.md`) that ignores localization resources.
+
+**Verification:**
+
+- [ ] Language audit reports no non-English text outside locale resources.
+- [ ] Android app still builds (`./gradlew assembleDebug`).
+- [ ] Manual check: English and Russian UI strings still render correctly.
+
+---
+
+## Iteration 2 — Core (`core/`) Automated Test Coverage (Planned)
+
+**Goal:** Cover untested core packages and important security contracts.
+
+**Changes:**
+
+- [ ] Add tests for `core/internal/storage`: config load/save round-trip, folder add
+  and remove, sync-folder flag, trusted-device add/update/revoke, token hashing,
+  malformed/missing config handling.
+- [ ] Add tests for `core/internal/server`: folder API, info endpoint, auth verify,
+  rate limiting, and path traversal/security cases already partially covered.
+- [ ] Add tests for `core/internal/discovery` and `core/internal/storage/path_util.go`
+  where behavior can be tested without real network/mDNS.
+- [ ] Add tests for `core/cmd/server` argument/config handling where extractable.
+- [ ] Keep `core/jni_bridge.go` covered by manual/device tests only where JNI makes
+  unit testing impractical; add manual checks to `MANUAL_TESTS.md`.
+
+**Verification:**
+
+- [ ] `cd core && gofmt -l . && go vet ./... && go test -race ./...` passes.
+- [ ] Coverage for previously untested packages is above zero and meaningful
+  branches are covered.
+
+---
+
+## Iteration 3 — CLI/Daemon (`cli/`) Automated Test Coverage (Planned)
+
+**Goal:** Cover the CLI-to-daemon boundary and client behavior.
+
+**Changes:**
+
+- [ ] Expand `cli/internal/client` tests: request construction, auth headers,
+  error/response handling, config migration paths.
+- [ ] Add `cli/internal/dbus` tests using fakes/mocks for D-Bus calls where feasible,
+  or extract pure mapping/JSON helpers into testable functions.
+- [ ] Add `cli/internal/discovery` tests for parsing/branching logic that does not
+  require a live network.
+- [ ] Add `cli/cmd/apsu` tests for argument parsing and helper functions.
+- [ ] Extend mount/sync tests for error and edge paths.
+- [ ] Document live D-Bus/systemd/GVfs scenarios in `MANUAL_TESTS.md`.
+
+**Verification:**
+
+- [ ] `cd cli && gofmt -l . && go vet ./... && go test -race ./...` passes.
+- [ ] Manual checks cover daemon start/stop, service commands, and real mounts.
+
+---
+
+## Iteration 4 — Android Unit-Test Foundation (Planned)
+
+**Goal:** Make Android logic testable on the JVM and establish a unit-test suite.
+
+**Changes:**
+
+- [ ] Add JUnit test dependencies and `android/app/src/test/` sources.
+- [ ] Extract config JSON parsing/serialization (`readConfig`, `saveFoldersToConfig`,
+  `saveDeviceNameToConfig`, trusted-device parsing) into pure Kotlin classes,
+  preserving the wire format.
+- [ ] Extract folder validation and sync-target rules (including the root-storage
+  guard) into pure functions and test them.
+- [ ] Add tests for backward-compatible parsing of older config fields
+  (`token` vs `token_hash`, missing optional fields, malformed JSON).
+- [ ] Add manual UI/SAF/foreground-service/JNI checks to `MANUAL_TESTS.md` where
+  Compose/device behavior cannot be unit-tested.
+
+**Verification:**
+
+- [ ] `cd android && ./gradlew testDebugUnitTest assembleDebug` passes.
+- [ ] Manual smoke test on a physical device: add/remove folder, revoke device,
+  start/stop server, restart app and verify persisted config.
+
+---
+
+## Iteration 5 — GNOME Extension Testability (Planned)
+
+**Goal:** Separate pure extension logic from GNOME Shell bindings and add tests.
+
+**Changes:**
+
+- [ ] Extract pure helpers from `extension.js` into an importable module:
+  D-Bus result parsing, device/folder JSON parsing, state/icon/label selection,
+  endpoint/URI construction, and sync-mapping transformations.
+- [ ] Add Node built-in tests (`node --test`) for the helper module, with no GNOME
+  Shell dependency.
+- [ ] Keep UI lifecycle and signal cleanup logic in `extension.js`; verify manually.
+- [ ] Update packaging if new module files must be included in the extension ZIP.
+- [ ] Add manual checks per GNOME version/top-bar/Quick Settings behavior to
+  `MANUAL_TESTS.md`.
+
+**Verification:**
+
+- [ ] `node --test` passes for the helper module once the test setup exists.
+- [ ] `./scripts/package_gnome_extension.sh` produces a valid ZIP containing all
+  modules.
+- [ ] Manual test on GNOME 45–48 (or available versions): extension loads without
+  errors and dialogs/mount/sync flows work.
+
+---
+
+## Iteration 6 — Unified Test Runner & CI Quality Gate (Planned)
+
+**Goal:** Provide one command that runs all repeatable checks and prevent
+regressions in CI.
+
+**Changes:**
+
+- [ ] Add a script (for example `scripts/test.sh`) that runs Go format/vet/tests,
+  Android unit tests when the SDK is available, GNOME helper tests, and language
+  audit; print a clear `SKIPPED` reason for unavailable toolchains.
+- [ ] Decide and add a CI workflow (GitHub Actions or equivalent) for Go core/CLI
+  tests; add Android/GNOME jobs only if self-hosted or emulator resources are
+  available.
+- [ ] Ensure CI never exposes signing secrets or uploads APKs by default.
+- [ ] Document the test runner in `AGENTS.md` and `README.md` if user-facing.
+
+**Verification:**
+
+- [ ] Running the script locally reproduces all automated checks.
+- [ ] CI fails on a deliberately broken test and passes on a clean checkout
+  (verified in a branch before merging).
+
+---
+
+## Iteration 7 — Cross-Component Manual Verification Pass (Planned)
+
+**Goal:** Validate end-to-end flows that require real hardware/desktop sessions.
+
+**Changes:**
+
+- [ ] Complete the initial `MANUAL_TESTS.md` checklists on a physical Android device
+  and available GNOME 45–48 environments.
+- [ ] Verify JNI library loading for each produced ABI (`arm64-v8a`,
+  `armeabi-v7a`, `x86_64`) and record device/emulator details.
+- [ ] Verify pairing, token revocation, WebDAV mounts, one-way sync including
+  deletions, and the documented sync safeguards.
+- [ ] Record failures with reproduction steps and convert automation candidates into
+  automated tests in follow-up iterations.
+
+**Verification:**
+
+- [ ] Completed checklist items include environment details where relevant.
+- [ ] Known manual-only limitations are documented in `MANUAL_TESTS.md`.
+
+---
+
+## Iteration 8 — Sync Sources Through Symlinked Folders (BUG-1, Planned)
+
+**Goal:** A sync mapping whose local source is a symlink to a directory must sync
+the same as a mapping to the physical directory. Symlinks inside the source tree
+must be handled according to an explicit, tested policy.
+
+**Findings from the current code:**
+
+- `SyncDevice` uses `os.Stat(cleanLocal)` and therefore accepts a symlink to a
+  directory, but `syncSingleFolder` then calls `filepath.WalkDir(localRoot, ...)`.
+  `WalkDir` does not follow a root symlink, so the scan sees no children and the
+  sync silently copies nothing (or reports an incomplete result).
+- Inside the walked tree, a symlink to a directory has `d.IsDir() == false` and is
+  not descended into; it may be treated as a file/upload path instead of following
+  the directory semantics.
+- Existing symlink escape protection only checks that a symlink target stays under
+  `localRoot`; it does not define behavior for a symlinked root or nested directory
+  symlinks.
+
+**Changes:**
+
+- [ ] Resolve the mapping root with `filepath.EvalSymlinks` after validating it;
+  reject broken links, non-directories, and unreadable roots with a clear log entry.
+- [ ] Walk the resolved root and use it for local file joins while preserving the
+  configured path for display/log messages.
+- [ ] Define and implement nested-symlink behavior: follow symlinked directories
+  whose targets stay inside the resolved source root, skip external/broken/cyclic
+  links with a log entry, and avoid infinite recursion with visited real paths.
+- [ ] Add automated tests in `cli/internal/sync/engine_test.go` for:
+  root symlink to a directory; symlinked subdirectory inside the root; symlink to a
+  file; broken symlink; symlink escaping outside the root; symlink cycle; mixed real
+  and symlinked content with expected create/update/delete counts.
+- [ ] Write the symlink regression tests first so they fail on the current
+  `WalkDir` behavior, then make them pass with the fix.
+- [ ] Ensure an unreadable/empty scan cannot trigger destructive remote deletion
+  (existing mass-deletion safeguards remain covered by tests).
+- [ ] Add manual checks to `MANUAL_TESTS.md` for mapping a symlinked folder and
+  verifying sync output and logs.
+
+**Verification:**
+
+- [ ] `cd cli && gofmt -l . && go vet ./... && go test -race ./...` passes.
+- [ ] Manual: map a symlink to a folder, run `apsu sync`, verify expected files are
+  created/updated/deleted on the phone and external symlinks are not copied.
+
+---
+
+## Iteration 9 — Persistent Android Background Connection & Disconnect Visibility (BUG-2, Planned)
+
+**Goal:** Starting the Apsu server on the phone keeps the connection usable while
+Apsu is in the background (another app, screen off, normal Doze/battery settings),
+and both sides visibly report loss of connection if it does happen.
+
+**Findings from the current code:**
+
+- `ApsuService` is already a foreground service and acquires a partial wake lock, a
+  Wi-Fi lock, and a multicast lock, and runs a 30-second loopback socket loop, yet
+  the reported failure still occurs. The actual root cause must be identified before
+  changing behavior.
+- `MainActivity` does not expose a connection state, and the daemon/GNOME extension
+  configuration make a dropped phone look the same as an idle one. The server only
+  marks itself stopped when `Serve` returns; silent network loss is not surfaced.
+- `onTaskRemoved`/system restarts, network changes, and notification-permission
+  denial are not handled explicitly.
+
+**Investigation first (do not skip):**
+
+- [ ] Reproduce on a physical device and collect `logcat` (`ApsuNative`,
+  `ApsuService`, Android runtime), `adb shell dumpsys activity services` and Wi-Fi/
+  network state before/after switching apps, locking the screen, and waiting.
+- [ ] Determine whether the process/service is killed, whether the Go listener
+  stops accepting, whether Wi-Fi/mDNS disappears, or whether only the desktop's
+  discovery/state goes stale. Record findings in this iteration.
+- [ ] Test with battery optimization on/off, screen off, Wi-Fi vs hotspot, and at
+  least one affected OEM/Android version.
+
+**Changes (after root cause is known):**
+
+- [ ] Harden foreground-service lifecycle: correct foreground service type and
+  persistent notification, notification-permission handling, `START_STICKY` restart
+  path reinitializing the server, safe `onTaskRemoved` behavior, and not stopping a
+  healthy server on incidental lifecycle callbacks.
+- [ ] Re-acquire/revalidate locks and re-register network listeners/mDNS on
+  `ConnectivityManager` network changes and IP changes; ensure the Go listener is
+  restarted/rebound if the interface disappears.
+- [ ] Add a heartbeat/liveness mechanism between desktop and phone (initial design:
+  authenticated status/heartbeat endpoint served by the Go core, with the desktop
+  daemon/CLI and extension tracking last-seen time). The phone must know when a
+  desktop/sync client was last active; the desktop must show `connected`,
+  `disconnected`, or `connection lost` rather than an idle state.
+- [ ] Show explicit connection status and last error/time in the Android UI and in
+  the GNOME indicator/CLI status output.
+- [ ] Keep Android-side and Go-side status periodic work out of the UI thread and
+  respect battery/Doze constraints as much as Android allows.
+- [ ] Add unit tests for pure reconnect/status/last-seen logic in Go and Kotlin;
+  document physical-device checks in `MANUAL_TESTS.md`.
+- [ ] Add a regression test for the disconnect-visibility logic (state transitions
+  based on heartbeat/last-seen data) at the pure-logic level before wiring it to
+  the UI.
+
+**Verification:**
+
+- [ ] `cd core && go test -race ./...`, `cd cli && go test -race ./...`, and Android
+  unit tests pass.
+- [ ] Manual: start server, switch to another app, wait at least 10 minutes, verify
+  the desktop still sees/mounts the device and the phone still reports connected.
+- [ ] Manual: repeat with screen locked and with Wi-Fi toggled; verify disconnect
+  becomes visible on both sides and recovers automatically.
+
+---
+
+## Iteration 10 — Live Sync Progress on the Phone (BUG-3, Planned)
+
+**Goal:** While the desktop runs a sync session, the phone visibly shows that sync
+is active (current folder/item, completed counts, progress/state), including when
+the Apsu UI is in the background via the foreground notification.
+
+**Findings from the current code:**
+
+- Sync is initiated by the desktop (`SyncDevice` → WebDAV operations). The phone's
+  Go server currently only sees individual WebDAV requests; there is no session or
+  progress concept, and the Android UI has no sync state.
+- The desktop has counts only after operations complete; nothing is sent to the
+  phone.
+
+**Changes:**
+
+- [ ] Design an authenticated sync-session protocol in `core/` (session start,
+  progress updates, finish/abort) with a thread-safe in-memory session store,
+  session IDs, timeouts, and stale-session handling. Keep the API versioned and
+  documented for the CLI and future clients.
+- [ ] Report session start/end and per-operation progress from the CLI sync engine
+  (created/updated/deleted/skipped/error counters, current folder/item, total where
+  known). Batch updates to avoid one HTTP request per file where practical.
+- [ ] Expose current session state to Android via the JNI bridge (preferred because
+  the server runs in the app process) and/or an authenticated status endpoint for
+  desktop clients.
+- [ ] Add Android UI: active-sync card/banner with state, counters, current item,
+  and a clear `stale/connection lost` state; update the ongoing foreground
+  notification with progress so it remains visible when the app is backgrounded.
+- [ ] Persist/retain the last session result long enough for the UI to show it
+  after the user returns to the app; coordinate persistence with Iteration 11.
+- [ ] Add tests: Go session-store/handler tests, Android pure formatting/state
+  tests, and manual multi-file sync checks on a device.
+- [ ] Cover session start/progress/finish, timeout/stale transitions, and malformed
+  or out-of-order updates with automated tests before enabling the Android UI.
+
+**Verification:**
+
+- [ ] Go and Android unit tests pass.
+- [ ] Manual: start a sync with many files and directories; the phone shows active
+  progress in the app and notification, then a completed state with counts.
+- [ ] Manual: interrupt the sync (network drop/stop server); the phone shows an
+  interrupted/stale state rather than staying "in progress" forever.
+
+---
+
+## Iteration 11 — Sync Session History / Log Visibility (BUG-4, Planned)
+
+**Goal:** A user can inspect sync history on the desktop and on the phone: each
+session, its result, and the operations it performed (files added/updated/deleted,
+directories created/deleted, skipped items, errors).
+
+**Findings from the current code:**
+
+- `cli/internal/sync/logger.go` buffers a session and writes
+  `~/.config/apsu/sync_history.log` only on `EndSession`, rotating up to 15
+  sessions. The CLI only prints the log path; there is no command or UI to read the
+  sessions, and the phone never receives the entries.
+- Existing operations already call `Log` with `CREATE FILE`, `UPDATE FILE`,
+  `DELETE FILE`, `CREATE DIR`, `DELETE DIR`, skip/error variants, but the format is
+  human-readable text and not available to the Android app.
+
+**Changes:**
+
+- [ ] Define a structured sync-session/event model (session ID, device, start/end,
+  status, folder, operation, relative path, details/error) shared by the CLI
+  logger, the core session API, and Android parsing.
+- [ ] Refactor logging so entries are persisted safely during a session (or flushed
+  incrementally) rather than only at the end; preserve rotation, file permissions,
+  and protection against concurrent writers. Never log tokens/PINs/secrets.
+- [ ] Expose the desktop history: add a CLI command (for example `apsu sync
+  history` / options for recent sessions and details) and a GNOME extension menu/
+  dialog entry to view recent sessions. Keep output human-readable and localized
+  where it is user-facing UI text (per the language policy).
+- [ ] Send session events to the phone through the Iteration 10 protocol; persist
+  recent sessions on the device and show a Sync History screen in the Android app
+  with session results and per-operation entries, surviving app restart.
+- [ ] Provide clear empty/error/stale states and bounded history size on both sides.
+- [ ] Add tests for structured event serialization, incremental writes/rotation,
+  CLI formatting, and Android history parsing/formatting; add manual checks for
+  restart persistence and history visibility on both sides.
+- [ ] Add tests for the event model, history repository, and rotation limits before
+  exposing the desktop/mobile history views.
+
+**Verification:**
+
+- [ ] Go, CLI, and Android unit tests pass.
+- [ ] Manual: run a sync that creates, updates, and deletes both files and
+  directories; verify exactly those operations appear in the desktop history and in
+  the phone's Sync History, with correct session status.
+- [ ] Manual: restart the phone app and desktop CLI/extension; recent history is
+  still available; old sessions rotate out as configured.
+
+---
+
+## Iteration 12 — Broadened Automated Coverage, Fuzz/Race Tests & Reporting (Planned)
+
+**Goal:** Close the remaining automation gaps, add fuzz/race coverage for security-
+and data-safety-critical paths, and make coverage visible and enforceable.
+
+**Changes:**
+
+- [ ] Integrate coverage profile generation into the unified test runner/CI
+  (depends on Iteration 6), publish reports as CI artifacts, and fail when any
+  component drops below its recorded threshold.
+- [ ] Add Go fuzz tests for WebDAV/VFS path resolution (`core/internal/server`) and
+  sync source scanning/symlink handling/deletion safeguards (`cli/internal/sync`).
+- [ ] Run the Go suites with `-race` in CI and locally; document any known
+  test-only race exclusions (avoid blanket skips).
+- [ ] Enable Android code-coverage reporting (JaCoCo) for JVM tests; add Robolectric
+  tests for `ApsuService` lifecycle/config handling if practical; add Compose
+  instrumentation tests for critical UI only if an emulator is available.
+- [ ] Add Node coverage reporting for GNOME helper modules; add mocked D-Bus proxy
+  tests where the proxy layer can be isolated; keep real Shell UI manual.
+- [ ] Add `shellcheck` and Bats tests for the helper/argument/path logic in
+  `scripts/` (using dry-run/temporary directories; never destructive).
+- [ ] Maintain a manual-only coverage matrix in `MANUAL_TESTS.md` listing JNI,
+  SAF, real mDNS/network, GNOME Shell UI, systemd/GVfs, and device-specific checks.
+- [ ] Record coverage results and target adjustments in this plan after each
+  iteration.
+
+**Verification:**
+
+- [ ] The unified test script prints per-component coverage and fails below the
+  configured thresholds.
+- [ ] Fuzz targets run for a bounded time without crashes or hangs.
+- [ ] `go test -race ./...` passes in both Go modules; Android/GNOME/script tests
+  pass where toolchains are available.
+- [ ] Coverage reports are accessible from CI/local output and match the documented
+  baseline/targets.
+
+---
+
+## Backlog / Ideas (Not Yet Scheduled)
+
+- [ ] Audit and document the versioning/release process across CLI, Android, GNOME
+  metadata, git tags, and `scripts/build_release.sh`.
+- [ ] Review `README.md` architecture wording against the four runtime components.

@@ -21,6 +21,9 @@ BIN_DIR="${HOME}/.local/bin"
 SYSTEMD_DIR="${HOME}/.config/systemd/user"
 EXT_UUID="apsu@ijin82.github.com"
 EXT_DIR="${HOME}/.local/share/gnome-shell/extensions/${EXT_UUID}"
+# Legacy UUID used by older releases; remove it to avoid two Apsu indicators.
+LEGACY_EXT_UUID="apsu@ijin.github.io"
+LEGACY_EXT_DIR="${HOME}/.local/share/gnome-shell/extensions/${LEGACY_EXT_UUID}"
 
 print_info() {
     echo -e "\033[1;34m[INFO]\033[0m $1"
@@ -92,15 +95,39 @@ SYSTEMD_EOF
     print_success "Systemd user service enabled and started (apsu.service)"
 
     # 3. Install GNOME Shell Extension
+    if [ -d "${LEGACY_EXT_DIR}" ]; then
+        if command -v gnome-extensions >/dev/null 2>&1; then
+            gnome-extensions disable "${LEGACY_EXT_UUID}" 2>/dev/null || true
+        fi
+        rm -rf "${LEGACY_EXT_DIR}"
+        print_info "Removed legacy GNOME extension (${LEGACY_EXT_UUID})"
+    fi
+
     print_info "Installing GNOME Shell extension (${EXT_UUID})..."
     rm -rf "${EXT_DIR}"
     mkdir -p "${EXT_DIR}"
     cp -r "${ROOT_DIR}/gnome-extension/"* "${EXT_DIR}/"
     print_success "GNOME extension files copied to ${EXT_DIR}"
 
-    # Try enabling extension via CLI if available
+    # Enable/reload the extension when the Shell already knows this UUID.
     if command -v gnome-extensions >/dev/null 2>&1; then
-        gnome-extensions enable "${EXT_UUID}" 2>/dev/null || true
+        if gnome-extensions info "${EXT_UUID}" >/dev/null 2>&1; then
+            if command -v gdbus >/dev/null 2>&1 && \
+                gdbus call --session \
+                    --dest org.gnome.Shell.Extensions \
+                    --object-path /org/gnome/Shell/Extensions \
+                    --method org.gnome.Shell.Extensions.ReloadExtension "${EXT_UUID}" \
+                    >/dev/null 2>&1; then
+                print_success "GNOME extension reloaded (${EXT_UUID})"
+            else
+                gnome-extensions disable "${EXT_UUID}" 2>/dev/null || true
+                gnome-extensions enable "${EXT_UUID}" 2>/dev/null || true
+                print_info "GNOME extension re-enabled (${EXT_UUID})"
+            fi
+        else
+            # First-time installation of this UUID: Shell learns it on session start.
+            gnome-extensions enable "${EXT_UUID}" 2>/dev/null || true
+        fi
     fi
 
     echo ""
@@ -109,10 +136,13 @@ SYSTEMD_EOF
     echo "======================================================================"
     echo ""
     print_warn "IMPORTANT GNOME SHELL NOTICE:"
-    echo "  GNOME Shell discovers new extensions during session startup."
-    echo "  To activate the top bar icon and Quick Settings toggle:"
+    echo "  On first installation, GNOME Shell discovers the new extension only"
+    echo "  during session startup. To activate the top bar icon and Quick Settings"
+    echo "  toggle:"
     echo "    1. Log out of your desktop session and log back in (Logout / Login)."
     echo "    2. Or on X11, press Alt+F2, type 'r', and press Enter."
+    echo "  Later updates are reloaded automatically when the Shell knows the UUID;"
+    echo "  log out/in only if the extension does not pick up the changes."
     echo ""
     echo "  You can also check daemon status anytime via:"
     echo "    systemctl --user status apsu.service"
@@ -139,11 +169,17 @@ uninstall_apsu() {
     # 2. Disable and remove GNOME extension
     if command -v gnome-extensions >/dev/null 2>&1; then
         gnome-extensions disable "${EXT_UUID}" 2>/dev/null || true
+        gnome-extensions disable "${LEGACY_EXT_UUID}" 2>/dev/null || true
     fi
     if [ -d "${EXT_DIR}" ]; then
         print_info "Removing GNOME Shell extension..."
         rm -rf "${EXT_DIR}"
         print_success "GNOME extension directory removed"
+    fi
+    if [ -d "${LEGACY_EXT_DIR}" ]; then
+        print_info "Removing legacy GNOME extension..."
+        rm -rf "${LEGACY_EXT_DIR}"
+        print_success "Legacy GNOME extension directory removed"
     fi
 
     # 3. Remove CLI binary
