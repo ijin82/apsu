@@ -1,0 +1,407 @@
+package storage
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func newTestManager(t *testing.T) *Manager {
+	t.Helper()
+	configDir := filepath.Join(t.TempDir(), "config")
+	mgr, err := NewManager(configDir)
+	if err != nil {
+		t.Fatalf("NewManager() failed: %v", err)
+	}
+	return mgr
+}
+
+func TestNewManagerCreatesDefaultConfig(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), "config")
+	mgr, err := NewManager(configDir)
+	if err != nil {
+		t.Fatalf("NewManager() failed: %v", err)
+	}
+
+	if got := mgr.ConfigDir(); got != configDir {
+		t.Fatalf("ConfigDir() = %q, want %q", got, configDir)
+	}
+
+	if _, err := os.Stat(filepath.Join(configDir, "apsu_config.json")); err != nil {
+		t.Fatalf("default config file was not created: %v", err)
+	}
+
+	cfg := mgr.GetConfig()
+	if cfg.ServerName != "Apsu Android" {
+		t.Fatalf("ServerName = %q, want %q", cfg.ServerName, "Apsu Android")
+	}
+	if cfg.Port != 8484 {
+		t.Fatalf("Port = %d, want 8484", cfg.Port)
+	}
+	if cfg.Folders == nil || len(cfg.Folders) != 0 {
+		t.Fatalf("Folders = %#v, want empty non-nil slice", cfg.Folders)
+	}
+	if cfg.TrustedDevices == nil || len(cfg.TrustedDevices) != 0 {
+		t.Fatalf("TrustedDevices = %#v, want empty non-nil map", cfg.TrustedDevices)
+	}
+}
+
+func TestNewManagerRejectsInvalidConfigDir(t *testing.T) {
+	filePath := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(filePath, []byte("x"), 0600); err != nil {
+		t.Fatalf("failed to create file: %v", err)
+	}
+	if _, err := NewManager(filePath); err == nil {
+		t.Fatal("NewManager() succeeded for a regular file as config dir")
+	}
+}
+
+func TestNewManagerRejectsCorruptConfig(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), "config")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatalf("failed to create config dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, "apsu_config.json"), []byte("{not-json"), 0600); err != nil {
+		t.Fatalf("failed to write corrupt config: %v", err)
+	}
+	if _, err := NewManager(configDir); err == nil {
+		t.Fatal("NewManager() succeeded on corrupt JSON")
+	}
+}
+
+func TestConfigRoundTrip(t *testing.T) {
+	mgr := newTestManager(t)
+	folderPath := filepath.Join(t.TempDir(), "Docs")
+	folder, err := mgr.AddFolderSync("Docs", folderPath, true)
+	if err != nil {
+		t.Fatalf("AddFolderSync() failed: %v", err)
+	}
+	if !strings.HasPrefix(folder.ID, "f_") {
+		t.Fatalf("folder ID = %q, want f_ prefix", folder.ID)
+	}
+	if !folder.IsSync {
+		t.Fatal("AddFolderSync() did not set IsSync")
+	}
+	if err := mgr.AddTrustedDevice("round-trip-token", "Desktop"); err != nil {
+		t.Fatalf("AddTrustedDevice() failed: %v", err)
+	}
+	if err := mgr.SetServerSettings("My Phone", 9000); err != nil {
+		t.Fatalf("SetServerSettings() failed: %v", err)
+	}
+
+	reloaded, err := NewManager(mgr.ConfigDir())
+	if err != nil {
+		t.Fatalf("NewManager() reload failed: %v", err)
+	}
+	cfg := reloaded.GetConfig()
+	if cfg.ServerName != "My Phone" {
+		t.Fatalf("ServerName = %q, want %q", cfg.ServerName, "My Phone")
+	}
+	if cfg.Port != 9000 {
+		t.Fatalf("Port = %d, want 9000", cfg.Port)
+	}
+	if len(cfg.Folders) != 1 {
+		t.Fatalf("len(Folders) = %d, want 1", len(cfg.Folders))
+	}
+	if cfg.Folders[0].Name != "Docs" || cfg.Folders[0].Path != folderPath || !cfg.Folders[0].IsSync {
+		t.Fatalf("reloaded folder = %#v", cfg.Folders[0])
+	}
+
+	hash := HashToken("round-trip-token")
+	dev, ok := cfg.TrustedDevices[hash]
+	if !ok {
+		t.Fatalf("trusted device with hash %s was not persisted", hash)
+	}
+	if dev.DeviceName != "Desktop" || dev.TokenHash != hash || dev.Token != "" {
+		t.Fatalf("reloaded device = %#v", dev)
+	}
+}
+
+func TestGetConfigReturnsDefensiveCopies(t *testing.T) {
+	mgr := newTestManager(t)
+	if _, err := mgr.AddFolder("Docs", filepath.Join(t.TempDir(), "Docs")); err != nil {
+		t.Fatalf("AddFolder() failed: %v", err)
+	}
+	if err := mgr.AddTrustedDevice("copy-token", "Desktop"); err != nil {
+		t.Fatalf("AddTrustedDevice() failed: %v", err)
+	}
+
+	cfg := mgr.GetConfig()
+	cfg.Folders[0].Name = "Mutated"
+	cfg.TrustedDevices["injected"] = TrustedDevice{DeviceName: "Injected"}
+
+	fresh := mgr.GetConfig()
+	if fresh.Folders[0].Name != "Docs" {
+		t.Fatalf("mutating returned Folders changed manager state: %q", fresh.Folders[0].Name)
+	}
+	if _, ok := fresh.TrustedDevices["injected"]; ok {
+		t.Fatal("mutating returned TrustedDevices changed manager state")
+	}
+}
+
+func TestAddFolderValidationAndDuplicates(t *testing.T) {
+	mgr := newTestManager(t)
+
+	if _, err := mgr.AddFolder("Empty", "   "); err == nil {
+		t.Fatal("AddFolder() accepted an empty path")
+	}
+
+	first, err := mgr.AddFolder("Docs", "/tmp/apsu-docs")
+	if err != nil {
+		t.Fatalf("AddFolder() failed: %v", err)
+	}
+	if _, err := mgr.AddFolder("Other", "/tmp/apsu-docs"); err == nil {
+		t.Fatal("AddFolder() accepted a duplicate path")
+	}
+	if _, err := mgr.AddFolder("Docs", "/tmp/apsu-other"); err == nil {
+		t.Fatal("AddFolder() accepted a duplicate name")
+	}
+
+	second, err := mgr.AddFolderSync("Music", "/tmp/apsu-music", true)
+	if err != nil {
+		t.Fatalf("AddFolderSync() failed: %v", err)
+	}
+	if first.ID == second.ID {
+		t.Fatalf("duplicate folder IDs: %q", first.ID)
+	}
+	if !second.IsSync {
+		t.Fatal("AddFolderSync() did not set IsSync")
+	}
+}
+
+func TestRemoveFolder(t *testing.T) {
+	mgr := newTestManager(t)
+	folder, err := mgr.AddFolder("Docs", "/tmp/apsu-docs")
+	if err != nil {
+		t.Fatalf("AddFolder() failed: %v", err)
+	}
+	if err := mgr.RemoveFolder(folder.ID); err != nil {
+		t.Fatalf("RemoveFolder() failed: %v", err)
+	}
+	if err := mgr.RemoveFolder("missing-id"); err == nil {
+		t.Fatal("RemoveFolder() succeeded for a missing folder")
+	}
+
+	reloaded, err := NewManager(mgr.ConfigDir())
+	if err != nil {
+		t.Fatalf("NewManager() reload failed: %v", err)
+	}
+	if got := reloaded.GetConfig().Folders; len(got) != 0 {
+		t.Fatalf("Folders after removal = %#v, want empty", got)
+	}
+}
+
+func TestTrustedDeviceLifecycle(t *testing.T) {
+	mgr := newTestManager(t)
+	if err := mgr.AddTrustedDevice("secret-token", "Desktop"); err != nil {
+		t.Fatalf("AddTrustedDevice() failed: %v", err)
+	}
+	hash := HashToken("secret-token")
+	dev, ok := mgr.GetConfig().TrustedDevices[hash]
+	if !ok {
+		t.Fatalf("trusted device hash %s not found", hash)
+	}
+	if dev.TokenHash != hash || dev.Token != "" || dev.DeviceName != "Desktop" {
+		t.Fatalf("stored device = %#v", dev)
+	}
+	if dev.CreatedAt.IsZero() || dev.LastUsed.IsZero() {
+		t.Fatalf("timestamps were not set: %#v", dev)
+	}
+
+	time.Sleep(2 * time.Millisecond)
+	mgr.UpdateDeviceLastUsed("secret-token")
+	afterRaw := mgr.GetConfig().TrustedDevices[hash]
+	if !afterRaw.LastUsed.After(dev.LastUsed) {
+		t.Fatalf("UpdateDeviceLastUsed(raw token) did not update LastUsed")
+	}
+
+	time.Sleep(2 * time.Millisecond)
+	mgr.UpdateDeviceLastUsed(hash)
+	afterHash := mgr.GetConfig().TrustedDevices[hash]
+	if !afterHash.LastUsed.After(afterRaw.LastUsed) {
+		t.Fatalf("UpdateDeviceLastUsed(hash) did not update LastUsed")
+	}
+
+	if err := mgr.RevokeDevice("secret-token"); err != nil {
+		t.Fatalf("RevokeDevice(raw token) failed: %v", err)
+	}
+	if _, ok := mgr.GetConfig().TrustedDevices[hash]; ok {
+		t.Fatal("RevokeDevice(raw token) left the device in place")
+	}
+
+	if err := mgr.AddTrustedDevice("secret-token-2", "Desktop 2"); err != nil {
+		t.Fatalf("AddTrustedDevice() failed: %v", err)
+	}
+	hash2 := HashToken("secret-token-2")
+	if err := mgr.RevokeDevice(hash2); err != nil {
+		t.Fatalf("RevokeDevice(hash) failed: %v", err)
+	}
+	if _, ok := mgr.GetConfig().TrustedDevices[hash2]; ok {
+		t.Fatal("RevokeDevice(hash) left the device in place")
+	}
+}
+
+func TestLoadMigratesPlaintextTokens(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), "config")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatalf("failed to create config dir: %v", err)
+	}
+	legacy := map[string]any{
+		"server_name": "Legacy",
+		"port":        8484,
+		"folders":     []any{},
+		"trusted_devices": map[string]any{
+			"raw-key-token": map[string]any{
+				"device_name": "Raw Key PC",
+				"created_at":  "2025-01-02T03:04:05Z",
+				"last_used":   "2025-01-02T03:04:05Z",
+			},
+			"key-with-token": map[string]any{
+				"token":       "plain-token-value",
+				"device_name": "Token Field PC",
+				"created_at":  "2025-02-03T04:05:06Z",
+				"last_used":   "2025-02-03T04:05:06Z",
+			},
+		},
+	}
+	data, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatalf("failed to marshal legacy config: %v", err)
+	}
+	configPath := filepath.Join(configDir, "apsu_config.json")
+	if err := os.WriteFile(configPath, data, 0600); err != nil {
+		t.Fatalf("failed to write legacy config: %v", err)
+	}
+
+	mgr, err := NewManager(configDir)
+	if err != nil {
+		t.Fatalf("NewManager() migration failed: %v", err)
+	}
+	cfg := mgr.GetConfig()
+	rawHash := HashToken("raw-key-token")
+	plainHash := HashToken("plain-token-value")
+
+	if _, ok := cfg.TrustedDevices["raw-key-token"]; ok {
+		t.Fatal("raw key token remained in trusted devices")
+	}
+	if _, ok := cfg.TrustedDevices["key-with-token"]; ok {
+		t.Fatal("plaintext token key remained in trusted devices")
+	}
+	if dev, ok := cfg.TrustedDevices[rawHash]; !ok || dev.TokenHash != rawHash || dev.Token != "" || dev.DeviceName != "Raw Key PC" {
+		t.Fatalf("raw-key migration result = %#v", dev)
+	}
+	if dev, ok := cfg.TrustedDevices[plainHash]; !ok || dev.TokenHash != plainHash || dev.Token != "" || dev.DeviceName != "Token Field PC" {
+		t.Fatalf("token-field migration result = %#v", dev)
+	}
+
+	onDisk, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("failed to read migrated config: %v", err)
+	}
+	text := string(onDisk)
+	for _, secret := range []string{"raw-key-token", "plain-token-value"} {
+		if strings.Contains(text, secret) {
+			t.Fatalf("migrated config still contains plaintext token %q", secret)
+		}
+	}
+	if !strings.Contains(text, rawHash) || !strings.Contains(text, plainHash) {
+		t.Fatal("migrated config does not contain hashed token keys")
+	}
+
+	reloaded, err := NewManager(configDir)
+	if err != nil {
+		t.Fatalf("NewManager() after migration failed: %v", err)
+	}
+	if got := reloaded.GetConfig().TrustedDevices; len(got) != 2 {
+		t.Fatalf("len(TrustedDevices) after migration = %d, want 2", len(got))
+	}
+}
+
+func TestLoadNormalizesLegacyConfig(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), "config")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatalf("failed to create config dir: %v", err)
+	}
+	config := `{
+		"server_name": "",
+		"port": 0,
+		"folders": [{"id":"f_1","name":"DCIM","path":"content://com.android.externalstorage.documents/tree/primary%3ADCIM"}],
+		"trusted_devices": null
+	}`
+	if err := os.WriteFile(filepath.Join(configDir, "apsu_config.json"), []byte(config), 0600); err != nil {
+		t.Fatalf("failed to write legacy config: %v", err)
+	}
+
+	mgr, err := NewManager(configDir)
+	if err != nil {
+		t.Fatalf("NewManager() failed: %v", err)
+	}
+	cfg := mgr.GetConfig()
+	if cfg.ServerName != "Apsu Android" {
+		t.Fatalf("ServerName = %q, want default", cfg.ServerName)
+	}
+	if cfg.Port != 8484 {
+		t.Fatalf("Port = %d, want default 8484", cfg.Port)
+	}
+	if cfg.TrustedDevices == nil {
+		t.Fatal("TrustedDevices is nil after loading null")
+	}
+	if len(cfg.Folders) != 1 || cfg.Folders[0].Path != "/storage/emulated/0/DCIM" {
+		t.Fatalf("folder path was not normalized: %#v", cfg.Folders)
+	}
+}
+
+func TestGetConfigReloadsExternalChanges(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), "config")
+	mgr, err := NewManager(configDir)
+	if err != nil {
+		t.Fatalf("NewManager() failed: %v", err)
+	}
+
+	configPath := filepath.Join(configDir, "apsu_config.json")
+	updated := `{"server_name":"External","port":9001,"folders":[],"trusted_devices":{}}`
+	if err := os.WriteFile(configPath, []byte(updated), 0600); err != nil {
+		t.Fatalf("failed to write external config: %v", err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(configPath, future, future); err != nil {
+		t.Fatalf("failed to set config mtime: %v", err)
+	}
+
+	cfg := mgr.GetConfig()
+	if cfg.ServerName != "External" || cfg.Port != 9001 {
+		t.Fatalf("GetConfig() did not reload external changes: %#v", cfg)
+	}
+}
+
+func TestSetServerSettings(t *testing.T) {
+	mgr := newTestManager(t)
+	if err := mgr.SetServerSettings("New Name", 12345); err != nil {
+		t.Fatalf("SetServerSettings() failed: %v", err)
+	}
+	cfg := mgr.GetConfig()
+	if cfg.ServerName != "New Name" || cfg.Port != 12345 {
+		t.Fatalf("settings were not updated: %#v", cfg)
+	}
+	if err := mgr.SetServerSettings("", 0); err != nil {
+		t.Fatalf("SetServerSettings() with empty values failed: %v", err)
+	}
+	cfg = mgr.GetConfig()
+	if cfg.ServerName != "New Name" || cfg.Port != 12345 {
+		t.Fatalf("empty settings cleared existing values: %#v", cfg)
+	}
+}
+
+func TestHashToken(t *testing.T) {
+	got := HashToken("apsu-token")
+	want := "c286e4a2ecd150721a0bbdebd2bed8ce85e4ace5c3b8043b2aa474670ad46b80"
+	if got != want {
+		t.Fatalf("HashToken() = %q, want %q", got, want)
+	}
+	if HashToken("") == HashToken("apsu-token") {
+		t.Fatal("HashToken() returned the same hash for different inputs")
+	}
+}

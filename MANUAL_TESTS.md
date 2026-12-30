@@ -99,6 +99,16 @@ APK. Run them at least for every produced ABI.
 - [ ] Server shutdown releases ports and mDNS announcement cleanly; a restart on the
   same network succeeds.
 
+### Iteration 2 — Core Coverage Manual-Only Checks
+- [ ] Standalone core server: `cd core && go build ./cmd/server`, run the binary with
+  `-config <temp-dir>`, verify it prints the running port and `/api/info` responds,
+  then send SIGTERM and verify a clean exit.
+- [ ] Android JNI sanity after core changes: install the APK with
+  `libapsuserver.so`, start/stop the server, and verify the JNI bridge still works.
+- [ ] SAF path regression: add a folder through the Android picker and verify the
+  resulting shared folder is accessible via WebDAV (covers the `primary:` document
+  ID normalization fix).
+
 ---
 
 ## 3. CLI and D-Bus Daemon

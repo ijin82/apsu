@@ -44,24 +44,22 @@ the full rules.
 
 ---
 
-## Current Baseline (Initial Audit)
+## Current Baseline
 
-Verified on the current checkout:
+Updated after Iterations 1–2:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
-| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/server` VFS | auth 92.0%, server 65.4% |
+| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 87.5%; auth 92.0%, server 87.8%, storage 93.8%, discovery 95.8%, cmd/server 33.3% |
 | `cli/` | Go module; `go test ./...` | `internal/client`, `internal/keyring`, `internal/mount`, `internal/sync` | client 15.1%, keyring 70.5%, mount 22.2%, sync 69.8% |
 | `android/` | Gradle/Kotlin + Compose; `assembleDebug` | None (no `src/test` or `src/androidTest` sources; no unit-test dependencies declared) | 0% automated |
 | `gnome-extension/` | GJS; `package_gnome_extension.sh` | None | 0% automated |
 | `scripts/` | Bash | None | 0% automated |
 
-Known gaps found during the initial audit:
+Known gaps:
 
-- Russian code comments remain in `android/app/src/main/java/io/github/ijin/apsu/MainActivity.kt`
-  (three section comments); localized `values-ru/strings.xml` content is legitimate.
-- Go packages without tests: `core/internal/storage`, `core/internal/discovery`,
-  `core/cmd/server`, `cli/internal/dbus`, `cli/internal/discovery`, `cli/cmd/apsu`.
+- Go packages without tests: `cli/internal/dbus`, `cli/internal/discovery`,
+  `cli/cmd/apsu`. Core `main`/signal handling is verified manually.
 - Android config parsing/serialization and folder-validation logic is embedded in
   `MainActivity` composable code, which makes unit testing difficult.
 - GNOME extension logic is monolithic in `extension.js`; pure helpers are not
@@ -99,7 +97,7 @@ Initial targets (to be revisited after Iterations 2–5 establish the real basel
 
 | Component | Measurement | Current baseline | Initial target |
 |---|---|---|---|
-| `core/` | `go test -cover` | auth 92.0%, server 65.4%; storage, discovery, cmd 0% | overall ≥70%; auth ≥90%; server ≥80%; storage ≥80%; discovery/cmd logic covered |
+| `core/` | `go test -cover` | total 87.5%; auth 92.0%, server 87.8%, storage 93.8%, discovery 95.8%, cmd/server 33.3% | overall ≥70%; auth ≥90%; server ≥80%; storage ≥80%; discovery/cmd logic covered |
 | `cli/` | `go test -cover` | client 15.1%, keyring 70.5%, mount 22.2%, sync 69.8%; dbus, discovery, cmd 0% | overall ≥60%; sync ≥80%; keyring ≥75%; client/mount ≥60%; dbus/discovery/cmd >0% |
 | `android/` | JUnit + JaCoCo (to be added) | 0% (no unit tests) | pure Kotlin logic ≥70%; UI/device flows manual |
 | `gnome-extension/` | Node test runner coverage (to be added) | 0% (no tests) | extracted helper modules ≥70%; Shell UI manual |
@@ -144,7 +142,7 @@ Coordination notes:
 
 - [x] **Iteration 0** — Foundation: `AGENTS.md`, `DEV_PLAN.md`, `MANUAL_TESTS.md`, language and testing policies.
 - [x] **Iteration 1** — English-only source audit and cleanup (manual verification pending).
-- [ ] **Iteration 2** — Core (`core/`) automated test coverage.
+- [x] **Iteration 2** — Core (`core/`) automated test coverage (manual verification pending).
 - [ ] **Iteration 3** — CLI/daemon (`cli/`) automated test coverage.
 - [ ] **Iteration 4** — Android unit-test foundation and pure-logic extraction.
 - [ ] **Iteration 5** — GNOME extension testability.
@@ -220,28 +218,39 @@ changing user-facing localization content.
 
 ---
 
-## Iteration 2 — Core (`core/`) Automated Test Coverage (Planned)
+## Iteration 2 — Core (`core/`) Automated Test Coverage (Implemented; manual verification pending)
 
 **Goal:** Cover untested core packages and important security contracts.
 
 **Changes:**
 
-- [ ] Add tests for `core/internal/storage`: config load/save round-trip, folder add
+- [x] Add tests for `core/internal/storage`: config load/save round-trip, folder add
   and remove, sync-folder flag, trusted-device add/update/revoke, token hashing,
-  malformed/missing config handling.
-- [ ] Add tests for `core/internal/server`: folder API, info endpoint, auth verify,
-  rate limiting, and path traversal/security cases already partially covered.
-- [ ] Add tests for `core/internal/discovery` and `core/internal/storage/path_util.go`
-  where behavior can be tested without real network/mDNS.
-- [ ] Add tests for `core/cmd/server` argument/config handling where extractable.
-- [ ] Keep `core/jni_bridge.go` covered by manual/device tests only where JNI makes
-  unit testing impractical; add manual checks to `MANUAL_TESTS.md`.
+  malformed/missing config handling, default config creation, defensive copies, and
+  reload after external file changes.
+- [x] Add tests for `core/internal/server`: Basic/Bearer auth, anonymous probes not
+  counting toward rate limits, `/api/pair` validation, `/api/info` and
+  `/api/folders` metadata, WebDAV `OPTIONS`, VFS operations, TLS generation/reuse,
+  and pure IP/rate-limit helpers. Existing security tests remain green.
+- [x] Add tests for `core/internal/discovery` using an injected mDNS registration
+  seam and TXT-record helper, so no real network is required.
+- [x] Add `core/internal/storage/path_util_test.go` for SAF URI/legacy path
+  normalization. The tests exposed and fixed a bug where a bare Android document ID
+  (`primary:DCIM`) was misparsed as a URL scheme; `NormalizePath` now handles it.
+- [x] Add tests for `core/cmd/server` by extracting `parseConfigDir` and
+  `defaultConfigDir`; the flag parser covers explicit, default, invalid, and help
+  paths. `main`/signal handling remains a manual check.
+- [x] Add manual-only checks for the standalone core server and JNI sanity to
+  `MANUAL_TESTS.md`.
+- [x] Apply `gofmt` import ordering to `internal/server/server.go` and
+  `internal/server/vfs.go`.
 
 **Verification:**
 
-- [ ] `cd core && gofmt -l . && go vet ./... && go test -race ./...` passes.
-- [ ] Coverage for previously untested packages is above zero and meaningful
-  branches are covered.
+- [x] `cd core && gofmt -l . && go vet ./... && go test -race ./...` passes.
+- [x] Coverage is above the recorded targets: total 87.5%, auth 92.0%, server 87.8%,
+  storage 93.8%, discovery 95.8%, cmd/server 33.3% (the remaining `main` code is
+  signal/lifecycle glue covered manually).
 
 ---
 

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/net/webdav"
 	"apsu/core/internal/storage"
+	"golang.org/x/net/webdav"
 )
 
 // VirtualFS routes the root directory to mapped shared folders

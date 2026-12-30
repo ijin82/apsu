@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/net/webdav"
 	"apsu/core/internal/auth"
 	"apsu/core/internal/storage"
+	"golang.org/x/net/webdav"
 )
 
 type Server struct {

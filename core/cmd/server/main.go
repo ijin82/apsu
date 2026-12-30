@@ -1,11 +1,14 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"apsu/core/internal/auth"
@@ -14,16 +17,37 @@ import (
 	"apsu/core/internal/storage"
 )
 
-func main() {
-	configDir := flag.String("config", "", "Path to config dir")
-	flag.Parse()
+func defaultConfigDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return filepath.Join(string(filepath.Separator), ".config", "apsu")
+	}
+	return filepath.Join(home, ".config", "apsu")
+}
 
+func parseConfigDir(args []string, stderr io.Writer) (string, error) {
+	flags := flag.NewFlagSet("apsu-core-server", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	configDir := flags.String("config", "", "Path to config dir")
+	if err := flags.Parse(args); err != nil {
+		return "", err
+	}
 	if *configDir == "" {
-		home, _ := os.UserHomeDir()
-		*configDir = home + "/.config/apsu"
+		return defaultConfigDir(), nil
+	}
+	return *configDir, nil
+}
+
+func main() {
+	configDir, err := parseConfigDir(os.Args[1:], os.Stderr)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			os.Exit(0)
+		}
+		os.Exit(2)
 	}
 
-	store, err := storage.NewManager(*configDir)
+	store, err := storage.NewManager(configDir)
 	if err != nil {
 		log.Fatalf("Failed to init storage: %v", err)
 	}

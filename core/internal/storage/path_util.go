@@ -14,6 +14,14 @@ func NormalizePath(input string) string {
 		return ""
 	}
 
+	// Android document IDs can be passed without a content:// wrapper (for
+	// example "primary:DCIM"). Handle them before URL parsing, because
+	// url.Parse would treat "primary:" as a URL scheme and drop the path.
+	if strings.HasPrefix(raw, "primary:") {
+		sub := strings.TrimPrefix(strings.TrimPrefix(raw, "primary:"), "/")
+		return filepath.Clean(filepath.Join("/storage/emulated/0", sub))
+	}
+
 	// Try URL parsing
 	var pathStr string
 	if u, err := url.Parse(raw); err == nil && u.Scheme != "" {
