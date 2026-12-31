@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -36,8 +37,13 @@ func setupTestEnv(t *testing.T) (*storage.Manager, *auth.PairingManager, *Server
 	if err != nil {
 		t.Fatalf("failed to create store: %v", err)
 	}
-	// Use port 0 for random free port
-	_ = store.SetServerSettings("Test Phone", 0)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to allocate test port: %v", err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	listener.Close()
+	_ = store.SetServerSettings("Test Phone", port)
 
 	_, err = store.AddFolder("Docs", folderA)
 	if err != nil {

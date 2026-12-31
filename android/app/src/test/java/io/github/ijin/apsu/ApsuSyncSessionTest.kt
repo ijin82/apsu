@@ -25,6 +25,7 @@ class ApsuSyncSessionTest {
                 "total_ops":10,
                 "processed_ops":4,
                 "started_at":"2026-01-02T03:04:05Z"
+                ,"events":[{"timestamp":"2026-01-02T03:04:06Z","folder":"Music","operation":"CREATE FILE","path":"song.mp3","details":"5 bytes"}]
             }"""
         )
         assertTrue(session!!.isActive)
@@ -38,6 +39,9 @@ class ApsuSyncSessionTest {
         assertEquals(10, session.totalOps)
         assertEquals(4, session.processedOps)
         assertEquals(40, session.progressPercent)
+        assertEquals(1, session.events.size)
+        assertEquals("CREATE FILE", session.events[0].operation)
+        assertEquals("song.mp3", session.events[0].path)
     }
 
     @Test
@@ -70,5 +74,26 @@ class ApsuSyncSessionTest {
         )
         assertNull(SyncTimeFormatter.formatClock(""))
         assertNull(SyncTimeFormatter.formatClock("not-a-time"))
+        assertEquals(
+            "03:04:05",
+            SyncTimeFormatter.formatClockSeconds("2026-01-02T03:04:05Z", ZoneId.of("UTC"))
+        )
+    }
+
+    @Test
+    fun parseHistoryList() {
+        val history = ApsuSyncSession.parseList(
+            """[
+                {"id":"sync-2","status":"completed","summary":"done","events":[]},
+                {"id":"sync-1","status":"warning","error":"one file failed"}
+            ]"""
+        )
+        assertEquals(2, history.size)
+        assertEquals("sync-2", history[0].id)
+        assertEquals("completed", history[0].status)
+        assertEquals("sync-1", history[1].id)
+        assertEquals("one file failed", history[1].error)
+        assertTrue(ApsuSyncSession.parseList("bad").isEmpty())
+        assertTrue(ApsuSyncSession.parseList(null).isEmpty())
     }
 }

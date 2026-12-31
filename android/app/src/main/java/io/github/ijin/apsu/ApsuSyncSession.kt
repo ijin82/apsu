@@ -5,6 +5,14 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+data class ApsuSyncEvent(
+    val timestamp: String,
+    val folder: String,
+    val operation: String,
+    val path: String,
+    val details: String
+)
+
 data class ApsuSyncSession(
     val id: String,
     val deviceName: String,
@@ -22,7 +30,8 @@ data class ApsuSyncSession(
     val updatedAt: String,
     val finishedAt: String,
     val summary: String,
-    val error: String
+    val error: String,
+    val events: List<ApsuSyncEvent>
 ) {
     val isActive: Boolean
         get() = status == "active"
@@ -39,6 +48,22 @@ data class ApsuSyncSession(
             }
             return try {
                 val json = JSONObject(jsonText)
+                val eventsArray = json.optJSONArray("events")
+                val events = mutableListOf<ApsuSyncEvent>()
+                if (eventsArray != null) {
+                    for (i in 0 until eventsArray.length()) {
+                        val item = eventsArray.optJSONObject(i) ?: continue
+                        events.add(
+                            ApsuSyncEvent(
+                                timestamp = item.optString("timestamp", ""),
+                                folder = item.optString("folder", ""),
+                                operation = item.optString("operation", ""),
+                                path = item.optString("path", ""),
+                                details = item.optString("details", "")
+                            )
+                        )
+                    }
+                }
                 ApsuSyncSession(
                     id = json.optString("id", ""),
                     deviceName = json.optString("device_name", ""),
@@ -56,10 +81,28 @@ data class ApsuSyncSession(
                     updatedAt = json.optString("updated_at", ""),
                     finishedAt = json.optString("finished_at", ""),
                     summary = json.optString("summary", ""),
-                    error = json.optString("error", "")
+                    error = json.optString("error", ""),
+                    events = events
                 )
             } catch (e: Exception) {
                 null
+            }
+        }
+
+        fun parseList(jsonText: String?): List<ApsuSyncSession> {
+            if (jsonText == null) {
+                return emptyList()
+            }
+            return try {
+                val array = org.json.JSONArray(jsonText)
+                val sessions = mutableListOf<ApsuSyncSession>()
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    parse(item.toString())?.let { sessions.add(it) }
+                }
+                sessions
+            } catch (e: Exception) {
+                emptyList()
             }
         }
     }
@@ -74,6 +117,19 @@ object SyncTimeFormatter {
             Instant.parse(timestamp)
                 .atZone(zone)
                 .format(DateTimeFormatter.ofPattern("HH:mm"))
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun formatClockSeconds(timestamp: String, zone: ZoneId = ZoneId.systemDefault()): String? {
+        if (timestamp.isBlank()) {
+            return null
+        }
+        return try {
+            Instant.parse(timestamp)
+                .atZone(zone)
+                .format(DateTimeFormatter.ofPattern("HH:mm:ss"))
         } catch (e: Exception) {
             null
         }

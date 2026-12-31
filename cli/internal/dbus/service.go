@@ -402,6 +402,28 @@ func (d *DaemonService) GetSyncFolders(deviceName, ip string, port int) (string,
 	return string(bytes), nil
 }
 
+func (d *DaemonService) GetSyncHistory(limit int) (string, *godbus.Error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > apsusync.MaxSyncSessions {
+		limit = apsusync.MaxSyncSessions
+	}
+	logPath, err := apsusync.GetLogPath()
+	if err != nil {
+		return "[]", nil
+	}
+	sessions, err := apsusync.ReadHistory(logPath, limit)
+	if err != nil {
+		return "[]", nil
+	}
+	data, err := json.Marshal(sessions)
+	if err != nil {
+		return "[]", nil
+	}
+	return string(data), nil
+}
+
 func (d *DaemonService) SetSyncFolderMapping(deviceName, remoteFolder, localPath string) (bool, *godbus.Error) {
 	if deviceName == "" || remoteFolder == "" {
 		return false, godbus.NewError("org.apsu.Error.InvalidArgs", []interface{}{"Device name and remote folder are required"})

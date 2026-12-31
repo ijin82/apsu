@@ -50,13 +50,13 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–6, 8, 9, 10, and 13:
+Updated after Iterations 1–6, 8, 9, 10, 11, and 13:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
-| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 86.1%; auth 94.4%, server 85.8%, storage 93.1%, discovery 95.8%, cmd/server 33.3% |
-| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 70.3%; client 80.4%, dbus 40.6%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 87.3%, cmd/apsu 21.1% |
-| `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest` (22 JVM tests) | coverage not measured yet (JaCoCo planned) |
+| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 85.7%; auth 94.4%, server 85.3%, storage 93.1%, discovery 95.8%, cmd/server 33.3% |
+| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 69.8%; client 80.4%, dbus 39.4%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 85.2%, cmd/apsu 24.0% |
+| `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest` (23 JVM tests) | coverage not measured yet (JaCoCo planned) |
 | `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests | `helpers.test.mjs` (11 Node tests) | coverage not measured yet (Node coverage planned) |
 | `scripts/` | Bash | None | 0% automated |
 
@@ -73,8 +73,8 @@ Known gaps:
 - GNOME Shell UI, D-Bus integration, dialogs, and version compatibility remain
   manual; pure extension logic is now covered by Node tests.
 - The CI workflow has not yet run remotely; first push/PR verification is pending.
-- Sync sessions are currently retained in memory only; structured persistence and
-  history UI are scheduled in Iteration 11.
+- Desktop `sync_history.log` still flushes each text session at `EndSession`; the
+  core session history (used by the phone) persists structured events incrementally.
 - BUG-2's background-disconnection root cause has not yet been reproduced/confirmed
   on a physical device; foreground hardening is implemented but device validation is
   pending.
@@ -109,9 +109,9 @@ Initial targets (to be revisited after Iterations 2–5 establish the real basel
 
 | Component | Measurement | Current baseline | Initial target |
 |---|---|---|---|
-| `core/` | `go test -cover` | total 86.1%; auth 94.4%, server 85.8%, storage 93.1%, discovery 95.8%, cmd/server 33.3% | overall ≥70%; auth ≥90%; server ≥80%; storage ≥80%; discovery/cmd logic covered |
-| `cli/` | `go test -cover` | total 70.3%; client 80.4%, dbus 40.6%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 87.3%, cmd/apsu 21.1% | overall ≥60%; sync ≥80%; keyring ≥75%; client/mount ≥60%; dbus/discovery/cmd >0% |
-| `android/` | JUnit (JaCoCo added in Iteration 12) | 22 JVM tests; coverage not measured yet | pure Kotlin logic ≥70%; UI/device flows manual |
+| `core/` | `go test -cover` | total 85.7%; auth 94.4%, server 85.3%, storage 93.1%, discovery 95.8%, cmd/server 33.3% | overall ≥70%; auth ≥90%; server ≥80%; storage ≥80%; discovery/cmd logic covered |
+| `cli/` | `go test -cover` | total 69.8%; client 80.4%, dbus 39.4%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 85.2%, cmd/apsu 24.0% | overall ≥60%; sync ≥80%; keyring ≥75%; client/mount ≥60%; dbus/discovery/cmd >0% |
+| `android/` | JUnit (JaCoCo added in Iteration 12) | 23 JVM tests; coverage not measured yet | pure Kotlin logic ≥70%; UI/device flows manual |
 | `gnome-extension/` | Node test runner (coverage in Iteration 12) | 11 helper tests; coverage not measured yet | extracted helper modules ≥70%; Shell UI manual |
 | `scripts/` | shellcheck + script tests (to be added) | 0% | critical argument/path-safety logic tested; destructive paths dry-run |
 
@@ -163,7 +163,7 @@ Coordination notes:
 - [x] **Iteration 8** — Sync sources through symlinked folders (BUG-1, manual verification pending).
 - [x] **Iteration 9** — Persistent Android background connection and disconnect visibility (BUG-2, device verification pending).
 - [x] **Iteration 10** — Live sync progress on the phone (BUG-3, manual verification pending).
-- [ ] **Iteration 11** — Sync session history/log visibility (BUG-4).
+- [x] **Iteration 11** — Sync session history/log visibility (BUG-4, manual verification pending).
 - [ ] **Iteration 12** — Broadened automated coverage, fuzz/race tests, and coverage reporting.
 - [x] **Iteration 13** — Remove legacy qSync configuration support (manual verification pending).
 
@@ -592,7 +592,7 @@ the Apsu UI is in the background via the foreground notification.
 
 ---
 
-## Iteration 11 — Sync Session History / Log Visibility (BUG-4, Planned)
+## Iteration 11 — Sync Session History / Log Visibility (BUG-4, Implemented; manual verification pending)
 
 **Goal:** A user can inspect sync history on the desktop and on the phone: each
 session, its result, and the operations it performed (files added/updated/deleted,
@@ -610,29 +610,30 @@ directories created/deleted, skipped items, errors).
 
 **Changes:**
 
-- [ ] Define a structured sync-session/event model (session ID, device, start/end,
-  status, folder, operation, relative path, details/error) shared by the CLI
-  logger, the core session API, and Android parsing.
-- [ ] Refactor logging so entries are persisted safely during a session (or flushed
-  incrementally) rather than only at the end; preserve rotation, file permissions,
-  and protection against concurrent writers. Never log tokens/PINs/secrets.
-- [ ] Expose the desktop history: add a CLI command (for example `apsu sync
-  history` / options for recent sessions and details) and a GNOME extension menu/
-  dialog entry to view recent sessions. Keep output human-readable and localized
-  where it is user-facing UI text (per the language policy).
-- [ ] Send session events to the phone through the Iteration 10 protocol; persist
-  recent sessions on the device and show a Sync History screen in the Android app
-  with session results and per-operation entries, surviving app restart.
-- [ ] Provide clear empty/error/stale states and bounded history size on both sides.
-- [ ] Add tests for structured event serialization, incremental writes/rotation,
-  CLI formatting, and Android history parsing/formatting; add manual checks for
-  restart persistence and history visibility on both sides.
-- [ ] Add tests for the event model, history repository, and rotation limits before
-  exposing the desktop/mobile history views.
+- [x] Add structured `SyncEvent`/session models across the CLI logger, core
+  protocol, and Android parsing (operation, folder, path, details, timestamp).
+- [x] Send incremental events with session updates/finish, append them to the core
+  session, cap events per session (2000), and persist the core session history to
+  `sync_history.json` with atomic writes, 0600 permissions, 20-session rotation,
+  stale/interrupted recovery, and no tokens/PINs.
+- [x] Add desktop visibility: `apsu sync history [--limit N]` and a GNOME extension
+  `Sync History...` dialog (panel menu and Quick Settings) backed by the new
+  authenticated D-Bus `GetSyncHistory` method.
+- [x] Manual checks updated; Android has a Sync History button/dialog showing
+  session status, counts, time, summary/error and per-operation event lines from
+  JNI `getSyncHistoryJSON`.
+- [x] Android history comes from the persisted core history, so it survives app and
+  server restarts; history is bounded and has empty/error states.
+- [x] Add tests: event/session serialization, history parser/rotation, persistence
+  reload, CLI history command/output, Android event/history parsing, and Node
+  history parser.
+- [x] Desktop text logger remains flushed at `EndSession`; the phone/core structured
+  history is persisted incrementally on each update.
 
 **Verification:**
 
-- [ ] Go, CLI, and Android unit tests pass.
+- [x] Go, CLI, and Android unit tests pass (`./scripts/test.sh`: 11 passed; Android
+  23 JVM tests).
 - [ ] Manual: run a sync that creates, updates, and deletes both files and
   directories; verify exactly those operations appear in the desktop history and in
   the phone's Sync History, with correct session status.

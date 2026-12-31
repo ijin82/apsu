@@ -23,6 +23,7 @@ import {
     normalizePort,
     parseDevicesResult,
     parsePairResult,
+    parseSyncHistoryJson,
     parseSyncFoldersResult,
     summarizeDevices,
     validateSyncMappings,
@@ -104,6 +105,10 @@ const ApsuIface = `
       <arg type="b" direction="out" name="success"/>
       <arg type="s" direction="out" name="summaryMsg"/>
       <arg type="s" direction="out" name="errorMsg"/>
+    </method>
+    <method name="GetSyncHistory">
+      <arg type="i" direction="in" name="limit"/>
+      <arg type="s" direction="out" name="jsonString"/>
     </method>
     <signal name="StatusChanged">
       <arg type="b" name="phoneFound"/>
@@ -465,6 +470,89 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
     }
 });
 
+// Modal Sync History Dialog
+const ApsuHistoryDialog = GObject.registerClass(
+class ApsuHistoryDialog extends ModalDialog.ModalDialog {
+    _init(extension) {
+        super._init({ styleClass: 'apsu-history-dialog' });
+        this._ext = extension;
+
+        const content = new St.BoxLayout({
+            vertical: true,
+            style: 'padding: 20px; spacing: 12px; min-width: 560px; max-width: 760px;',
+        });
+        const title = new St.Label({
+            text: 'Sync History',
+            style: 'font-weight: bold; font-size: 1.3em; text-align: center;',
+        });
+        content.add_child(title);
+
+        this._list = new St.BoxLayout({
+            vertical: true,
+            style: 'spacing: 10px;',
+        });
+        const scroll = new St.ScrollView({
+            hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            style: 'max-height: 420px; min-height: 200px;',
+        });
+        scroll.add_child(this._list);
+        content.add_child(scroll);
+        this.contentLayout.add_child(content);
+
+        this.addButton({
+            label: 'Close',
+            action: () => this.close(),
+            key: Clutter.KEY_Escape,
+            isDefault: true,
+        });
+
+        this._load();
+    }
+
+    _load() {
+        if (!this._ext || !this._ext._proxy) return;
+        this._ext._proxy.GetSyncHistoryRemote(10, (result, err) => {
+            const sessions = (err || !result || !result[0]) ? [] : parseSyncHistoryJson(result[0]);
+            this._list.destroy_all_children();
+            if (sessions.length === 0) {
+                this._list.add_child(new St.Label({
+                    text: 'No sync sessions recorded yet.',
+                    style: 'color: #9a9996; font-style: italic;',
+                }));
+                return;
+            }
+            for (const session of sessions) {
+                this._list.add_child(new St.Label({
+                    text: session.header || '',
+                    style: 'font-weight: bold;',
+                }));
+                if (session.status || session.summary) {
+                    this._list.add_child(new St.Label({
+                        text: `${session.status || ''}${session.summary ? ': ' + session.summary : ''}`,
+                        style: 'font-size: 0.9em; color: #9a9996;',
+                    }));
+                }
+                for (const line of (session.lines || [])) {
+                    const lineLabel = new St.Label({
+                        text: line,
+                        style: 'font-size: 0.85em;',
+                    });
+                    lineLabel.clutter_text.line_wrap = true;
+                    this._list.add_child(lineLabel);
+                }
+                this._list.add_child(new St.Label({ text: '' }));
+            }
+        });
+    }
+
+    destroy() {
+        this._list = null;
+        this._ext = null;
+        super.destroy();
+    }
+});
+
 // Quick Settings Toggle Widget
 const ApsuQuickToggle = GObject.registerClass(
 class ApsuQuickToggle extends QuickSettings.QuickMenuToggle {
@@ -500,6 +588,10 @@ class ApsuQuickToggle extends QuickSettings.QuickMenuToggle {
         this._unmountAction = new PopupMenu.PopupMenuItem('⏏ Unmount Phone');
         this._unmountAction.connect('activate', () => this._ext.unmountPhone());
         this._menuSection.addMenuItem(this._unmountAction);
+
+        this._historyAction = new PopupMenu.PopupMenuItem('📜 Sync History...');
+        this._historyAction.connect('activate', () => this._ext.showSyncHistoryDialog());
+        this._menuSection.addMenuItem(this._historyAction);
 
         this.connect('clicked', () => {
             this._ext.toggleActive(this.checked);
@@ -570,6 +662,8 @@ export default class ApsuExtension extends Extension {
         this._pairDialogClosedId = null;
         this._settingsDialog = null;
         this._settingsDialogClosedId = null;
+        this._historyDialog = null;
+        this._historyDialogClosedId = null;
         this._syncingDevices = new Set();
         this._lastDevices = [];
 
@@ -620,6 +714,17 @@ export default class ApsuExtension extends Extension {
             this._settingsDialog = null;
         }
         this._settingsDialogClosedId = null;
+
+        if (this._historyDialog) {
+            if (this._historyDialogClosedId) {
+                this._historyDialog.disconnect(this._historyDialogClosedId);
+                this._historyDialogClosedId = null;
+            }
+            this._historyDialog.close();
+            this._historyDialog.destroy();
+            this._historyDialog = null;
+        }
+        this._historyDialogClosedId = null;
 
         if (this._signalId && this._proxy) {
             this._proxy.disconnectSignal(this._signalId);
@@ -720,6 +825,10 @@ export default class ApsuExtension extends Extension {
 
         this._devicesSection = new PopupMenu.PopupMenuSection();
         this._indicator.menu.addMenuItem(this._devicesSection);
+
+        this._historyItem = new PopupMenu.PopupMenuItem('📜 Sync History...');
+        this._historyItem.connect('activate', () => this.showSyncHistoryDialog());
+        this._indicator.menu.addMenuItem(this._historyItem);
 
         this._renderedDevicesKey = '';
     }
@@ -1106,6 +1215,30 @@ export default class ApsuExtension extends Extension {
             }
         });
         this._settingsDialog.open();
+    }
+
+    showSyncHistoryDialog() {
+        if (this._historyDialog) {
+            if (this._historyDialogClosedId) {
+                this._historyDialog.disconnect(this._historyDialogClosedId);
+                this._historyDialogClosedId = null;
+            }
+            this._historyDialog.close();
+            this._historyDialog.destroy();
+            this._historyDialog = null;
+        }
+        this._historyDialog = new ApsuHistoryDialog(this);
+        this._historyDialogClosedId = this._historyDialog.connect('closed', () => {
+            if (this._historyDialogClosedId && this._historyDialog) {
+                this._historyDialog.disconnect(this._historyDialogClosedId);
+                this._historyDialogClosedId = null;
+            }
+            if (this._historyDialog) {
+                this._historyDialog.destroy();
+                this._historyDialog = null;
+            }
+        });
+        this._historyDialog.open();
     }
 
     syncDevice(name, ip, port) {

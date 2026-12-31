@@ -321,13 +321,15 @@ that work is done.
 
 ### BUG-4 — Sync History / Log Visibility
 - [ ] Run a session that creates, updates, and deletes files and creates/deletes
-  directories; verify the desktop CLI/extension history lists the session and each
-  operation type and path.
+  directories; verify `apsu sync history` and the GNOME `Sync History...` dialog
+  list the session and each operation type and path.
 - [ ] Verify the same session and entries are visible on the phone's Sync History
   screen, including session status and folder names.
 - [ ] Verify sessions with skipped items and errors are shown with their reasons.
 - [ ] Restart the phone app and desktop CLI/extension; recent sessions survive and
   old sessions rotate out according to the configured limit.
+- [ ] Open the Android Sync History dialog and verify it shows session status,
+  counters, finish time, summary/error, and per-operation event lines.
 - [ ] Verify history/log files and UI never display PINs, bearer tokens, or keyring
   secrets, and log files retain restricted permissions.
 

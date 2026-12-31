@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +14,7 @@ func stringPtr(value string) *string { return &value }
 func intPtr(value int) *int          { return &value }
 
 func TestSyncSessionStoreLifecycle(t *testing.T) {
-	store := newSyncSessionStore()
+	store := newSyncSessionStore("")
 	started := store.start("session-1", "Phone")
 	if started.Status != SyncStatusActive || started.DeviceName != "Phone" || started.FinishedAt != nil {
 		t.Fatalf("started session = %+v", started)
@@ -68,7 +69,7 @@ func TestSyncSessionStoreLifecycle(t *testing.T) {
 }
 
 func TestSyncSessionStoreMarkStaleInterrupted(t *testing.T) {
-	store := newSyncSessionStore()
+	store := newSyncSessionStore("")
 	store.start("session-1", "Phone")
 	store.mu.Lock()
 	store.sessions["session-1"].UpdatedAt = time.Now().Add(-SyncSessionStaleAfter - time.Second)
@@ -81,7 +82,7 @@ func TestSyncSessionStoreMarkStaleInterrupted(t *testing.T) {
 }
 
 func TestSyncSessionStoreSupersedesActive(t *testing.T) {
-	store := newSyncSessionStore()
+	store := newSyncSessionStore("")
 	store.start("session-1", "Phone")
 	store.start("session-2", "Phone")
 	first := store.sessions["session-1"]
@@ -90,6 +91,51 @@ func TestSyncSessionStoreSupersedesActive(t *testing.T) {
 	}
 	if current := store.current(); current == nil || current.ID != "session-2" {
 		t.Fatalf("current session = %+v", current)
+	}
+}
+
+func TestSyncSessionEventsHistoryAndPersistence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sync_history.json")
+	store := newSyncSessionStore(path)
+	store.start("session-1", "Phone")
+	store.start("session-2", "Phone")
+
+	eventTime := time.Now().UTC()
+	events := []SyncEvent{
+		{Timestamp: eventTime, Folder: "Music", Operation: "CREATE FILE", Path: "a.txt", Details: "1 byte"},
+		{Timestamp: eventTime, Folder: "Music", Operation: "CREATE DIR", Path: "Sub"},
+	}
+	if _, err := store.update(SyncSessionUpdate{SessionID: "session-2", Events: events}); err != nil {
+		t.Fatalf("update() events failed: %v", err)
+	}
+	finished, err := store.finish(SyncSessionUpdate{SessionID: "session-2", Status: stringPtr(SyncStatusCompleted)})
+	if err != nil {
+		t.Fatalf("finish() failed: %v", err)
+	}
+	if len(finished.Events) != 2 || finished.Events[0].Operation != "CREATE FILE" {
+		t.Fatalf("session events = %+v", finished.Events)
+	}
+
+	history := store.history(10)
+	if len(history) != 2 || history[0].ID != "session-2" {
+		t.Fatalf("history = %+v", history)
+	}
+	if limited := store.history(1); len(limited) != 1 || limited[0].ID != "session-2" {
+		t.Fatalf("limited history = %+v", limited)
+	}
+
+	reloaded := newSyncSessionStore(path)
+	persisted := reloaded.history(10)
+	if len(persisted) != 2 || persisted[0].ID != "session-2" || len(persisted[0].Events) != 2 {
+		t.Fatalf("persisted history = %+v", persisted)
+	}
+
+	reloaded.start("session-3", "Phone")
+	reloadedAgain := newSyncSessionStore(path)
+	current := reloadedAgain.current()
+	if current == nil || current.ID != "session-3" || current.Status != SyncStatusInterrupted ||
+		!strings.Contains(current.Error, "server restarted") {
+		t.Fatalf("reloaded active session = %+v", current)
 	}
 }
 
@@ -176,6 +222,21 @@ func TestSyncSessionEndpoints(t *testing.T) {
 	finishResp.Body.Close()
 	if finishResp.StatusCode != http.StatusOK || finished.Status != SyncStatusCompleted || finished.Summary != "done" {
 		t.Fatalf("finish response = status=%d session=%+v", finishResp.StatusCode, finished)
+	}
+
+	historyReq, _ := http.NewRequest(http.MethodGet, baseURL+"/api/sync/session/history?limit=5", nil)
+	historyReq.Header.Set("Authorization", "Bearer "+token)
+	historyResp, err := client.Do(historyReq)
+	if err != nil {
+		t.Fatalf("history request failed: %v", err)
+	}
+	var history []SyncSession
+	if err := json.NewDecoder(historyResp.Body).Decode(&history); err != nil {
+		t.Fatalf("failed to decode history: %v", err)
+	}
+	historyResp.Body.Close()
+	if historyResp.StatusCode != http.StatusOK || len(history) != 1 || history[0].ID != "session-1" {
+		t.Fatalf("history response = status=%d history=%+v", historyResp.StatusCode, history)
 	}
 
 	malformedResp := post("/api/sync/session/update", "{")

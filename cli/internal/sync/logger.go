@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"apsu/cli/internal/client"
 )
 
 const (
@@ -19,6 +21,7 @@ type SyncLogger struct {
 	mu      sync.Mutex
 	logPath string
 	buffer  strings.Builder
+	events  []client.SyncEvent
 }
 
 func GetLogPath() (string, error) {
@@ -56,6 +59,7 @@ func (l *SyncLogger) StartSession(deviceName string) {
 	defer l.mu.Unlock()
 
 	l.buffer.Reset()
+	l.events = nil
 	now := time.Now().Format("2006-01-02 15:04:05")
 	l.buffer.WriteString(fmt.Sprintf("%s %s [Device: %s] ===\n", SessionHeaderPrefix, now, deviceName))
 }
@@ -64,11 +68,19 @@ func (l *SyncLogger) Log(folder, opType, itemPath, details string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	now := time.Now().Format("15:04:05")
+	now := time.Now()
+	l.events = append(l.events, client.SyncEvent{
+		Timestamp: now,
+		Folder:    folder,
+		Operation: opType,
+		Path:      itemPath,
+		Details:   details,
+	})
+	formattedTime := now.Format("15:04:05")
 	if details != "" {
-		l.buffer.WriteString(fmt.Sprintf("[%s] [%s] %s \"%s\" (%s)\n", now, folder, opType, itemPath, details))
+		l.buffer.WriteString(fmt.Sprintf("[%s] [%s] %s \"%s\" (%s)\n", formattedTime, folder, opType, itemPath, details))
 	} else {
-		l.buffer.WriteString(fmt.Sprintf("[%s] [%s] %s \"%s\"\n", now, folder, opType, itemPath))
+		l.buffer.WriteString(fmt.Sprintf("[%s] [%s] %s \"%s\"\n", formattedTime, folder, opType, itemPath))
 	}
 }
 
@@ -76,8 +88,22 @@ func (l *SyncLogger) LogInfo(folder, message string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	now := time.Now().Format("15:04:05")
-	l.buffer.WriteString(fmt.Sprintf("[%s] [%s] %s\n", now, folder, message))
+	now := time.Now()
+	l.events = append(l.events, client.SyncEvent{
+		Timestamp: now,
+		Folder:    folder,
+		Operation: "INFO",
+		Details:   message,
+	})
+	l.buffer.WriteString(fmt.Sprintf("[%s] [%s] %s\n", now.Format("15:04:05"), folder, message))
+}
+
+func (l *SyncLogger) Events() []client.SyncEvent {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	result := make([]client.SyncEvent, len(l.events))
+	copy(result, l.events)
+	return result
 }
 
 func (l *SyncLogger) EndSession(status string, summary string) error {

@@ -32,6 +32,10 @@ export function parseSyncFoldersJson(jsonText) {
     return parseJsonArray(jsonText);
 }
 
+export function parseSyncHistoryJson(jsonText) {
+    return parseJsonArray(jsonText);
+}
+
 export function parseDevicesResult(result) {
     return parseJsonArray(Array.isArray(result) ? result[0] : null);
 }

@@ -69,7 +69,7 @@ func NewServer(store *storage.Manager, pairingMgr *auth.PairingManager) *Server 
 	return &Server{
 		store:        store,
 		pairingMgr:   pairingMgr,
-		syncSessions: newSyncSessionStore(),
+		syncSessions: newSyncSessionStore(filepath.Join(store.ConfigDir(), "sync_history.json")),
 		failedAuth:   make(map[string][]time.Time),
 		failedPair:   make(map[string][]time.Time),
 	}
@@ -137,6 +137,7 @@ func (s *Server) Start() error {
 		s.handleSyncSessionUpdate(w, r, true)
 	})
 	mux.HandleFunc("/api/sync/session/current", s.handleSyncSessionCurrent)
+	mux.HandleFunc("/api/sync/session/history", s.handleSyncSessionHistory)
 	mux.HandleFunc("/api/pair", s.handlePair)
 	mux.HandleFunc("/api/folders", s.handleFoldersAPI)
 

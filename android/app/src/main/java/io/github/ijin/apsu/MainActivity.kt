@@ -297,6 +297,8 @@ fun ApsuMainScreen(
     var clientConnected by remember { mutableStateOf(false) }
     var lastClientActivity by remember { mutableStateOf("") }
     var syncSession by remember { mutableStateOf<ApsuSyncSession?>(null) }
+    var syncHistory by remember { mutableStateOf<List<ApsuSyncSession>>(emptyList()) }
+    var showHistoryDialog by remember { mutableStateOf(false) }
     var hasFullStoragePermission by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -788,6 +790,24 @@ fun ApsuMainScreen(
                 }
             }
 
+            item {
+                OutlinedButton(
+                    onClick = {
+                        syncHistory = ApsuSyncSession.parseList(
+                            try {
+                                ApsuBridge.getSyncHistoryJSON()
+                            } catch (e: Exception) {
+                                null
+                            }
+                        )
+                        showHistoryDialog = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.sync_history_open))
+                }
+            }
+
             // 3. Shared Folders Section
             item {
                 Row(
@@ -970,6 +990,93 @@ fun ApsuMainScreen(
                 }
             }
         }
+    }
+
+    // Sync History Dialog
+    if (showHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showHistoryDialog = false },
+            title = { Text(stringResource(R.string.sync_history_title)) },
+            text = {
+                if (syncHistory.isEmpty()) {
+                    Text(stringResource(R.string.sync_history_empty))
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 420.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        syncHistory.forEach { session ->
+                            val title = when (session.status) {
+                                "completed" -> R.string.sync_completed_title
+                                "warning" -> R.string.sync_warning_title
+                                "failed" -> R.string.sync_failed_title
+                                "interrupted" -> R.string.sync_interrupted_title
+                                "skipped" -> R.string.sync_skipped_title
+                                else -> R.string.sync_progress_title
+                            }
+                            Text(
+                                text = stringResource(title),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp
+                            )
+                            val finishedClock = SyncTimeFormatter.formatClock(session.finishedAt)
+                            if (finishedClock != null) {
+                                Text(
+                                    text = stringResource(R.string.sync_completed_at, finishedClock),
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = stringResource(
+                                    R.string.sync_progress_counts,
+                                    session.created,
+                                    session.updated,
+                                    session.deleted
+                                ),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (session.error.isNotBlank()) {
+                                Text(
+                                    text = stringResource(R.string.sync_progress_error, session.error),
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            } else if (session.summary.isNotBlank()) {
+                                Text(
+                                    text = session.summary,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            session.events.forEach { event ->
+                                val eventTime = SyncTimeFormatter.formatClockSeconds(event.timestamp)
+                                val eventText = listOfNotNull(
+                                    eventTime,
+                                    event.operation,
+                                    event.path,
+                                    event.details
+                                ).filter { it.isNotBlank() }.joinToString(" ")
+                                Text(
+                                    text = eventText,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showHistoryDialog = false }) {
+                    Text(stringResource(R.string.btn_close))
+                }
+            }
+        )
     }
 
     // Revoke Device Confirmation Dialog

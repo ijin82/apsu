@@ -297,19 +297,28 @@ func SendHeartbeat(ip string, port int, token string) (time.Time, error) {
 }
 
 type SyncSessionUpdate struct {
-	SessionID    string  `json:"session_id"`
-	Status       *string `json:"status,omitempty"`
-	Folder       *string `json:"folder,omitempty"`
-	CurrentItem  *string `json:"current_item,omitempty"`
-	Created      *int    `json:"created,omitempty"`
-	Updated      *int    `json:"updated,omitempty"`
-	Deleted      *int    `json:"deleted,omitempty"`
-	Skipped      *int    `json:"skipped,omitempty"`
-	Errors       *int    `json:"errors,omitempty"`
-	TotalOps     *int    `json:"total_ops,omitempty"`
-	ProcessedOps *int    `json:"processed_ops,omitempty"`
-	Summary      *string `json:"summary,omitempty"`
-	Error        *string `json:"error,omitempty"`
+	SessionID    string      `json:"session_id"`
+	Status       *string     `json:"status,omitempty"`
+	Folder       *string     `json:"folder,omitempty"`
+	CurrentItem  *string     `json:"current_item,omitempty"`
+	Created      *int        `json:"created,omitempty"`
+	Updated      *int        `json:"updated,omitempty"`
+	Deleted      *int        `json:"deleted,omitempty"`
+	Skipped      *int        `json:"skipped,omitempty"`
+	Errors       *int        `json:"errors,omitempty"`
+	TotalOps     *int        `json:"total_ops,omitempty"`
+	ProcessedOps *int        `json:"processed_ops,omitempty"`
+	Summary      *string     `json:"summary,omitempty"`
+	Error        *string     `json:"error,omitempty"`
+	Events       []SyncEvent `json:"events,omitempty"`
+}
+
+type SyncEvent struct {
+	Timestamp time.Time `json:"timestamp"`
+	Folder    string    `json:"folder,omitempty"`
+	Operation string    `json:"operation"`
+	Path      string    `json:"path,omitempty"`
+	Details   string    `json:"details,omitempty"`
 }
 
 func postSyncSession(ip string, port int, token, endpoint string, payload interface{}) error {

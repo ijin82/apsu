@@ -46,11 +46,13 @@ func NewSyncEngineWithProgress(logger *SyncLogger) *SyncEngine {
 type SyncProgressFunc func(item string, stats SyncStats, force bool)
 
 type syncProgressReporter struct {
-	ip        string
-	port      int
-	token     string
-	sessionID string
-	lastSent  time.Time
+	ip         string
+	port       int
+	token      string
+	sessionID  string
+	lastSent   time.Time
+	logger     *SyncLogger
+	sentEvents int
 }
 
 func (p *syncProgressReporter) update(folder, item string, total SyncStats, force bool) {
@@ -69,8 +71,17 @@ func (p *syncProgressReporter) update(folder, item string, total SyncStats, forc
 		TotalOps:     &total.TotalOps,
 		ProcessedOps: &total.ProcessedOps,
 	}
+	if p.logger != nil {
+		events := p.logger.Events()
+		if len(events) > p.sentEvents {
+			update.Events = events[p.sentEvents:]
+		}
+	}
 	if err := client.UpdateSyncSession(p.ip, p.port, p.token, update); err == nil {
 		p.lastSent = time.Now()
+		if p.logger != nil {
+			p.sentEvents = len(p.logger.Events())
+		}
 	}
 }
 
@@ -87,6 +98,12 @@ func (p *syncProgressReporter) finish(status, summary, errMsg string, total Sync
 		Errors:       &total.ErrorCount,
 		TotalOps:     &total.TotalOps,
 		ProcessedOps: &total.ProcessedOps,
+	}
+	if p.logger != nil {
+		events := p.logger.Events()
+		if len(events) > p.sentEvents {
+			update.Events = events[p.sentEvents:]
+		}
 	}
 	_ = client.FinishSyncSession(p.ip, p.port, p.token, update)
 }
@@ -133,7 +150,7 @@ func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (
 	sessionID := fmt.Sprintf("sync-%d-%d", startTime.UnixNano(), os.Getpid())
 	var reporter *syncProgressReporter
 	if e.ReportProgress {
-		reporter = &syncProgressReporter{ip: ip, port: port, token: token, sessionID: sessionID}
+		reporter = &syncProgressReporter{ip: ip, port: port, token: token, sessionID: sessionID, logger: e.logger}
 		_ = client.StartSyncSession(ip, port, token, sessionID, deviceName)
 	}
 

@@ -20,6 +20,7 @@ import {
     parsePairResult,
     parseSyncFoldersJson,
     parseSyncFoldersResult,
+    parseSyncHistoryJson,
     summarizeDevices,
     validateSyncMappings,
 } from '../../gnome-extension/helpers.js';
@@ -49,6 +50,18 @@ test('parseDevicesJson returns only object entries', () => {
     assert.deepEqual(parseDevicesJson('{'), []);
     assert.deepEqual(parseDevicesJson(''), []);
     assert.deepEqual(parseDevicesJson(null), []);
+});
+
+test('parseSyncHistoryJson keeps sessions and their events', () => {
+    assert.deepEqual(
+        parseSyncHistoryJson('[{"header":"2026-01-02 [Device: Phone]","status":"SUCCESS","lines":["[10:00:00] [Music] CREATE FILE \\"a.txt\\""]}]'),
+        [{
+            header: '2026-01-02 [Device: Phone]',
+            status: 'SUCCESS',
+            lines: ['[10:00:00] [Music] CREATE FILE "a.txt"'],
+        }]
+    );
+    assert.deepEqual(parseSyncHistoryJson('bad'), []);
 });
 
 test('parseDevicesResult and parseSyncFoldersResult read the first result string', () => {

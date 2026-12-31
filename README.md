@@ -190,6 +190,9 @@ To prevent accidental data loss:
    - Click **Save**.
 3. **Run Sync**: Click **🔄 Sync Now** from the top bar menu or run `apsu sync` in your terminal. The icon will indicate progress without interrupting you with toast notifications.
 
+### Sync History:
+Use `apsu sync history` (optionally `--limit N`) or the GNOME extension's **📜 Sync History...** entry to inspect recent desktop sessions. The Android app exposes the same history through its **Sync History** dialog (session status, counts, finish time, and per-operation entries); the phone's structured history is persisted across restarts.
+
 ## Quick Usage
 
 1. **Android**:

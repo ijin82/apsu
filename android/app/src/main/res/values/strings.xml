@@ -40,6 +40,9 @@
     <string name="sync_progress_item">Current item: %1$s</string>
     <string name="sync_progress_counts">Created: %1$d · Updated: %2$d · Deleted: %3$d</string>
     <string name="sync_progress_error">Error: %1$s</string>
+    <string name="sync_history_open">Sync History</string>
+    <string name="sync_history_title">Sync History</string>
+    <string name="sync_history_empty">No sync history yet</string>
     <string name="pairing_pin_title">Pairing PIN Code</string>
     <string name="btn_dismiss">Dismiss</string>
 

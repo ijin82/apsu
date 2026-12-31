@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"sync"
 	"time"
@@ -17,44 +19,55 @@ const (
 	SyncStatusSkipped     = "skipped"
 	SyncStatusInterrupted = "interrupted"
 
-	SyncSessionStaleAfter = 2 * time.Minute
-	MaxSyncSessions       = 20
+	SyncSessionStaleAfter   = 2 * time.Minute
+	MaxSyncSessions         = 20
+	MaxSyncEventsPerSession = 2000
 )
 
+type SyncEvent struct {
+	Timestamp time.Time `json:"timestamp"`
+	Folder    string    `json:"folder,omitempty"`
+	Operation string    `json:"operation"`
+	Path      string    `json:"path,omitempty"`
+	Details   string    `json:"details,omitempty"`
+}
+
 type SyncSession struct {
-	ID           string     `json:"id"`
-	DeviceName   string     `json:"device_name"`
-	Status       string     `json:"status"`
-	Folder       string     `json:"folder,omitempty"`
-	CurrentItem  string     `json:"current_item,omitempty"`
-	Created      int        `json:"created"`
-	Updated      int        `json:"updated"`
-	Deleted      int        `json:"deleted"`
-	Skipped      int        `json:"skipped"`
-	Errors       int        `json:"errors"`
-	TotalOps     int        `json:"total_ops"`
-	ProcessedOps int        `json:"processed_ops"`
-	StartedAt    time.Time  `json:"started_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
-	FinishedAt   *time.Time `json:"finished_at,omitempty"`
-	Summary      string     `json:"summary,omitempty"`
-	Error        string     `json:"error,omitempty"`
+	ID           string      `json:"id"`
+	DeviceName   string      `json:"device_name"`
+	Status       string      `json:"status"`
+	Folder       string      `json:"folder,omitempty"`
+	CurrentItem  string      `json:"current_item,omitempty"`
+	Created      int         `json:"created"`
+	Updated      int         `json:"updated"`
+	Deleted      int         `json:"deleted"`
+	Skipped      int         `json:"skipped"`
+	Errors       int         `json:"errors"`
+	TotalOps     int         `json:"total_ops"`
+	ProcessedOps int         `json:"processed_ops"`
+	StartedAt    time.Time   `json:"started_at"`
+	UpdatedAt    time.Time   `json:"updated_at"`
+	FinishedAt   *time.Time  `json:"finished_at,omitempty"`
+	Summary      string      `json:"summary,omitempty"`
+	Error        string      `json:"error,omitempty"`
+	Events       []SyncEvent `json:"events,omitempty"`
 }
 
 type SyncSessionUpdate struct {
-	SessionID    string  `json:"session_id"`
-	Status       *string `json:"status,omitempty"`
-	Folder       *string `json:"folder,omitempty"`
-	CurrentItem  *string `json:"current_item,omitempty"`
-	Created      *int    `json:"created,omitempty"`
-	Updated      *int    `json:"updated,omitempty"`
-	Deleted      *int    `json:"deleted,omitempty"`
-	Skipped      *int    `json:"skipped,omitempty"`
-	Errors       *int    `json:"errors,omitempty"`
-	TotalOps     *int    `json:"total_ops,omitempty"`
-	ProcessedOps *int    `json:"processed_ops,omitempty"`
-	Summary      *string `json:"summary,omitempty"`
-	Error        *string `json:"error,omitempty"`
+	SessionID    string      `json:"session_id"`
+	Status       *string     `json:"status,omitempty"`
+	Folder       *string     `json:"folder,omitempty"`
+	CurrentItem  *string     `json:"current_item,omitempty"`
+	Created      *int        `json:"created,omitempty"`
+	Updated      *int        `json:"updated,omitempty"`
+	Deleted      *int        `json:"deleted,omitempty"`
+	Skipped      *int        `json:"skipped,omitempty"`
+	Errors       *int        `json:"errors,omitempty"`
+	TotalOps     *int        `json:"total_ops,omitempty"`
+	ProcessedOps *int        `json:"processed_ops,omitempty"`
+	Summary      *string     `json:"summary,omitempty"`
+	Error        *string     `json:"error,omitempty"`
+	Events       []SyncEvent `json:"events,omitempty"`
 }
 
 type SyncSessionStartRequest struct {
@@ -66,22 +79,86 @@ type syncSessionStore struct {
 	mu        sync.Mutex
 	sessions  map[string]*SyncSession
 	currentID string
+	path      string
 }
 
-func newSyncSessionStore() *syncSessionStore {
-	return &syncSessionStore{sessions: make(map[string]*SyncSession)}
+func newSyncSessionStore(path string) *syncSessionStore {
+	store := &syncSessionStore{
+		sessions: make(map[string]*SyncSession),
+		path:     path,
+	}
+	if path != "" {
+		store.load()
+	}
+	return store
 }
 
 func cloneSyncSession(session *SyncSession) *SyncSession {
 	if session == nil {
 		return nil
 	}
-	copy := *session
+	cloned := *session
 	if session.FinishedAt != nil {
 		finished := *session.FinishedAt
-		copy.FinishedAt = &finished
+		cloned.FinishedAt = &finished
 	}
-	return &copy
+	if session.Events != nil {
+		cloned.Events = make([]SyncEvent, len(session.Events))
+		copy(cloned.Events, session.Events)
+	}
+	return &cloned
+}
+
+func (s *syncSessionStore) load() {
+	data, err := os.ReadFile(s.path)
+	if err != nil {
+		return
+	}
+	var sessions []SyncSession
+	if err := json.Unmarshal(data, &sessions); err != nil {
+		return
+	}
+	now := time.Now().UTC()
+	for i := range sessions {
+		session := sessions[i]
+		if session.Status == SyncStatusActive {
+			session.Status = SyncStatusInterrupted
+			session.Error = "server restarted during sync"
+			session.FinishedAt = &now
+			session.UpdatedAt = now
+		}
+		cloned := session
+		s.sessions[session.ID] = &cloned
+		if s.currentID == "" || session.StartedAt.After(s.sessions[s.currentID].StartedAt) {
+			s.currentID = session.ID
+		}
+	}
+	s.rotateLocked()
+}
+
+func (s *syncSessionStore) saveLocked() {
+	if s.path == "" {
+		return
+	}
+	list := make([]SyncSession, 0, len(s.sessions))
+	for _, session := range s.sessions {
+		list = append(list, *cloneSyncSession(session))
+	}
+	sort.Slice(list, func(i, j int) bool {
+		return list[i].StartedAt.Before(list[j].StartedAt)
+	})
+	data, err := json.MarshalIndent(list, "", "  ")
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
+		return
+	}
+	tmpPath := s.path + ".tmp"
+	if err := os.WriteFile(tmpPath, data, 0600); err != nil {
+		return
+	}
+	_ = os.Rename(tmpPath, s.path)
 }
 
 func (s *syncSessionStore) start(id, deviceName string) *SyncSession {
@@ -108,6 +185,7 @@ func (s *syncSessionStore) start(id, deviceName string) *SyncSession {
 	s.sessions[id] = session
 	s.currentID = id
 	s.rotateLocked()
+	s.saveLocked()
 	return cloneSyncSession(session)
 }
 
@@ -121,6 +199,7 @@ func (s *syncSessionStore) update(update SyncSessionUpdate) (*SyncSession, error
 	}
 	applySyncSessionUpdate(session, update)
 	session.UpdatedAt = time.Now().UTC()
+	s.saveLocked()
 	return cloneSyncSession(session), nil
 }
 
@@ -141,6 +220,7 @@ func (s *syncSessionStore) finish(update SyncSessionUpdate) (*SyncSession, error
 	session.Status = status
 	session.FinishedAt = &now
 	session.UpdatedAt = now
+	s.saveLocked()
 	return cloneSyncSession(session), nil
 }
 
@@ -181,6 +261,12 @@ func applySyncSessionUpdate(session *SyncSession, update SyncSessionUpdate) {
 	if update.Error != nil {
 		session.Error = *update.Error
 	}
+	if len(update.Events) > 0 {
+		session.Events = append(session.Events, update.Events...)
+		if len(session.Events) > MaxSyncEventsPerSession {
+			session.Events = session.Events[len(session.Events)-MaxSyncEventsPerSession:]
+		}
+	}
 }
 
 func (s *syncSessionStore) current() *SyncSession {
@@ -197,8 +283,25 @@ func (s *syncSessionStore) current() *SyncSession {
 		session.Error = "sync session timed out"
 		session.FinishedAt = &now
 		session.UpdatedAt = now
+		s.saveLocked()
 	}
 	return cloneSyncSession(session)
+}
+
+func (s *syncSessionStore) history(limit int) []SyncSession {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := make([]SyncSession, 0, len(s.sessions))
+	for _, session := range s.sessions {
+		list = append(list, *cloneSyncSession(session))
+	}
+	sort.Slice(list, func(i, j int) bool {
+		return list[i].StartedAt.After(list[j].StartedAt)
+	})
+	if limit > 0 && len(list) > limit {
+		list = list[:limit]
+	}
+	return list
 }
 
 func (s *syncSessionStore) rotateLocked() {
@@ -227,6 +330,13 @@ func (s *Server) CurrentSyncSession() *SyncSession {
 		return nil
 	}
 	return s.syncSessions.current()
+}
+
+func (s *Server) SyncHistory(limit int) []SyncSession {
+	if s.syncSessions == nil {
+		return []SyncSession{}
+	}
+	return s.syncSessions.history(limit)
 }
 
 func (s *Server) handleSyncSessionStart(w http.ResponseWriter, r *http.Request) {
@@ -302,6 +412,32 @@ func (s *Server) handleSyncSessionCurrent(w http.ResponseWriter, r *http.Request
 		return
 	}
 	_ = json.NewEncoder(w).Encode(session)
+}
+
+func (s *Server) handleSyncSessionHistory(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if !s.authenticateRequest(r) {
+		writeJSONError(w, http.StatusUnauthorized, "unauthorized: valid token required")
+		return
+	}
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	limit := 10
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if _, err := fmt.Sscanf(raw, "%d", &limit); err != nil {
+			limit = 10
+		}
+	}
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > MaxSyncSessions {
+		limit = MaxSyncSessions
+	}
+	_ = json.NewEncoder(w).Encode(s.syncSessions.history(limit))
 }
 
 func writeJSONError(w http.ResponseWriter, status int, message string) {

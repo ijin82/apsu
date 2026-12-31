@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"apsu/cli/internal/keyring"
+	apsusync "apsu/cli/internal/sync"
 )
 
 func captureStdout(t *testing.T, fn func()) string {
@@ -67,6 +68,10 @@ func TestCommandTreeAndFlags(t *testing.T) {
 		if !serviceNames[want] {
 			t.Fatalf("service command is missing %q", want)
 		}
+	}
+
+	if sub, _, err := syncCmd.Find([]string{"history"}); err != nil || sub.Name() != "history" {
+		t.Fatalf("sync command is missing the history subcommand: %v", err)
 	}
 }
 
@@ -203,5 +208,30 @@ func TestUnmountAndStatusCommandsWithoutDevices(t *testing.T) {
 	})
 	if !strings.Contains(statusOutput, "No paired devices") {
 		t.Fatalf("status output = %q", statusOutput)
+	}
+}
+
+func TestSyncHistoryCommand(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	logger, err := apsusync.NewSyncLogger("")
+	if err != nil {
+		t.Fatalf("NewSyncLogger() failed: %v", err)
+	}
+	logger.StartSession("Phone")
+	logger.Log("Music", "CREATE FILE", "a.txt", "1 byte")
+	if err := logger.EndSession("SUCCESS", "done"); err != nil {
+		t.Fatalf("EndSession() failed: %v", err)
+	}
+
+	oldLimit := syncHistoryLimit
+	t.Cleanup(func() { syncHistoryLimit = oldLimit })
+	syncHistoryLimit = 5
+	output := captureStdout(t, func() {
+		syncHistoryCmd.Run(syncHistoryCmd, nil)
+	})
+	for _, want := range []string{"CREATE FILE", "Status: SUCCESS", "done"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("sync history output missing %q: %q", want, output)
+		}
 	}
 }
