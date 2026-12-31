@@ -292,6 +292,36 @@ func TestDaemonGetSyncFolders(t *testing.T) {
 	}
 }
 
+func TestDaemonClearSyncHistory(t *testing.T) {
+	d := newTestDaemon(t, &fakeMounter{})
+	logPath, err := apsusync.GetLogPath()
+	if err != nil {
+		t.Fatalf("GetLogPath() failed: %v", err)
+	}
+	logger, err := apsusync.NewSyncLogger(logPath)
+	if err != nil {
+		t.Fatalf("NewSyncLogger() failed: %v", err)
+	}
+	logger.StartSession("Phone")
+	logger.Log("Music", "CREATE FILE", "a.txt", "1 byte")
+	if err := logger.EndSession("SUCCESS", "done"); err != nil {
+		t.Fatalf("EndSession() failed: %v", err)
+	}
+
+	raw, dbusErr := d.GetSyncHistory(10)
+	if dbusErr != nil || raw == "[]" {
+		t.Fatalf("GetSyncHistory() before clear = %q, err=%v", raw, dbusErr)
+	}
+	ok, dbusErr := d.ClearSyncHistory()
+	if !ok || dbusErr != nil {
+		t.Fatalf("ClearSyncHistory() = ok=%v err=%v", ok, dbusErr)
+	}
+	raw, dbusErr = d.GetSyncHistory(10)
+	if dbusErr != nil || raw != "[]" {
+		t.Fatalf("GetSyncHistory() after clear = %q, err=%v", raw, dbusErr)
+	}
+}
+
 func TestDaemonSyncDeviceValidation(t *testing.T) {
 	d := newTestDaemon(t, &fakeMounter{})
 	if ok, _, message, dbusErr := d.SyncDevice("", "", 0); ok || message != "No device found to sync" || dbusErr != nil {

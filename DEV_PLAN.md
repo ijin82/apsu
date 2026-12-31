@@ -50,12 +50,12 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–6, 8–13:
+Updated after Iterations 1–6, 8–14:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
 | `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 85.7%; auth 94.4%, server 85.3%, storage 93.1%, discovery 95.8%, cmd/server 33.3% |
-| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 69.8%; client 80.4%, dbus 39.4%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 85.2%, cmd/apsu 24.0% |
+| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 70.3%; client 80.4%, dbus 41.6%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 85.2%, cmd/apsu 24.9% |
 | `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest` (23 JVM tests) | JaCoCo line coverage 13.6% overall (UI/Service untested); floor 10% |
 | `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests with coverage | `helpers.test.mjs` (12 Node tests) | lines 99.22%, branches 92.17%, functions 97.14% |
 | `scripts/` | Bash; shellcheck; Bats | 2 Bats tests + shellcheck | n/a |
@@ -166,6 +166,7 @@ Coordination notes:
 - [x] **Iteration 11** — Sync session history/log visibility (BUG-4, manual verification pending).
 - [x] **Iteration 12** — Broadened automated coverage, fuzz/race tests, and coverage reporting (remote CI verification pending).
 - [x] **Iteration 13** — Remove legacy qSync configuration support (manual verification pending).
+- [x] **Iteration 14** — Clear sync history from Android and the desktop (manual verification pending).
 
 ---
 
@@ -712,6 +713,37 @@ fallbacks; only current Apsu config formats are supported.
 - [x] `./scripts/check_language.sh` passes.
 - [ ] Manual: legacy qSync files are ignored and current-format configs still load
   and persist.
+
+---
+
+## Iteration 14 — Clear Sync History (Implemented; manual verification pending)
+
+**Goal:** Let users clear readable sync history from the phone and desktop without
+stopping an in-progress sync.
+
+**Changes:**
+
+- [x] Core: added `syncSessionStore.clear()` and `Server.ClearSyncHistory()`. It
+  removes finished sessions, preserves an active session, and persists the cleared
+  history. `/api/sync/session/history` now accepts `DELETE` and returns the number of
+  removed sessions; JNI exposes `clearSyncHistory()`. Added store and endpoint tests.
+- [x] CLI/daemon: added `sync.ClearHistory()`, `apsu sync history --clear`, and the
+  D-Bus method `ClearSyncHistory`. Tests cover the helper, CLI flag, and daemon
+  method.
+- [x] Desktop UI: the GNOME Sync History dialog has a **Clear History** button wired
+  to the daemon and reloads the empty state after clearing.
+- [x] Android: added the JNI binding and a **Clear History** button in the Sync
+  History dialog (English and Russian labels); the dialog reloads after clearing.
+- [x] Updated `README.md`, `MANUAL_TESTS.md`, and this plan.
+
+**Verification:**
+
+- [x] Go `gofmt`, `go vet`, and tests pass for `core` and `cli`.
+- [x] GNOME extension syntax and Node helper tests pass.
+- [x] Android `testDebugUnitTest assembleDebug` passes with the rebuilt arm64 native
+  core.
+- [ ] Manual: clear history on Android and desktop, including during an active sync;
+  confirm cleared history persists across restarts.
 
 ---
 

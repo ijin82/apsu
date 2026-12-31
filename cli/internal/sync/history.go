@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"fmt"
 	"os"
 	"strings"
 )
@@ -23,7 +24,7 @@ func ReadHistory(logPath string, limit int) ([]HistorySession, error) {
 		return nil, err
 	}
 
-	var sessions []HistorySession
+	sessions := make([]HistorySession, 0)
 	var current *HistorySession
 	for _, line := range strings.Split(string(data), "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -63,4 +64,16 @@ func ReadHistory(logPath string, limit int) ([]HistorySession, error) {
 		sessions[left], sessions[right] = sessions[right], sessions[left]
 	}
 	return sessions, nil
+}
+
+// ClearHistory removes all desktop sync sessions by truncating the history log.
+// Missing logs are treated as already clear.
+func ClearHistory(logPath string) error {
+	if logPath == "" {
+		return fmt.Errorf("sync history path is required")
+	}
+	if err := os.Truncate(logPath, 0); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }

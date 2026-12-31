@@ -1071,6 +1071,27 @@ fun ApsuMainScreen(
                     }
                 }
             },
+            dismissButton = {
+                if (syncHistory.any { it.status != "active" }) {
+                    TextButton(
+                        onClick = {
+                            try {
+                                ApsuBridge.clearSyncHistory()
+                            } catch (e: Exception) {
+                            }
+                            syncHistory = ApsuSyncSession.parseList(
+                                try {
+                                    ApsuBridge.getSyncHistoryJSON()
+                                } catch (e: Exception) {
+                                    null
+                                }
+                            )
+                        }
+                    ) {
+                        Text(stringResource(R.string.sync_history_clear))
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = { showHistoryDialog = false }) {
                     Text(stringResource(R.string.btn_close))

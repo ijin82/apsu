@@ -43,6 +43,7 @@
     <string name="sync_history_open">История синхронизации</string>
     <string name="sync_history_title">История синхронизации</string>
     <string name="sync_history_empty">Истории синхронизации пока нет</string>
+    <string name="sync_history_clear">Очистить историю</string>
     <string name="pairing_pin_title">PIN</string>
     <string name="btn_dismiss">Скрыть</string>
 

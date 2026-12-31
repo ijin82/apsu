@@ -184,6 +184,18 @@ func Java_io_github_ijin_apsu_ApsuBridge_getSyncHistoryJSON(env *C.JNIEnv, clazz
 	return C.new_string_utf(env, cStr)
 }
 
+//export Java_io_github_ijin_apsu_ApsuBridge_clearSyncHistory
+func Java_io_github_ijin_apsu_ApsuBridge_clearSyncHistory(env *C.JNIEnv, clazz C.jclass) C.jboolean {
+	engineLock.Lock()
+	defer engineLock.Unlock()
+
+	if srv == nil {
+		return C.JNI_FALSE
+	}
+	srv.ClearSyncHistory()
+	return C.JNI_TRUE
+}
+
 //export Java_io_github_ijin_apsu_ApsuBridge_refreshDiscovery
 func Java_io_github_ijin_apsu_ApsuBridge_refreshDiscovery(env *C.JNIEnv, clazz C.jclass) C.jboolean {
 	engineLock.Lock()

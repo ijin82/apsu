@@ -139,6 +139,50 @@ func TestSyncSessionEventsHistoryAndPersistence(t *testing.T) {
 	}
 }
 
+func TestSyncSessionClearPreservesActiveSession(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sync_history.json")
+	store := newSyncSessionStore(path)
+	store.start("session-1", "Phone")
+	if _, err := store.finish(SyncSessionUpdate{SessionID: "session-1", Status: stringPtr(SyncStatusCompleted)}); err != nil {
+		t.Fatalf("finish() failed: %v", err)
+	}
+	store.start("session-2", "Phone")
+
+	if removed := store.clear(); removed != 1 {
+		t.Fatalf("clear() removed %d sessions, want 1", removed)
+	}
+	history := store.history(10)
+	if len(history) != 1 || history[0].ID != "session-2" || history[0].Status != SyncStatusActive {
+		t.Fatalf("history after clear = %+v", history)
+	}
+	if current := store.current(); current == nil || current.ID != "session-2" {
+		t.Fatalf("current after clear = %+v", current)
+	}
+
+	reloaded := newSyncSessionStore(path)
+	persisted := reloaded.history(10)
+	if len(persisted) != 1 || persisted[0].ID != "session-2" {
+		t.Fatalf("persisted history after clear = %+v", persisted)
+	}
+
+	if _, err := store.finish(SyncSessionUpdate{SessionID: "session-2", Status: stringPtr(SyncStatusCompleted)}); err != nil {
+		t.Fatalf("finish() active session failed: %v", err)
+	}
+	if removed := store.clear(); removed != 1 {
+		t.Fatalf("clear() removed %d sessions, want 1", removed)
+	}
+	if history := store.history(10); len(history) != 0 {
+		t.Fatalf("history after final clear = %+v", history)
+	}
+	if current := store.current(); current != nil {
+		t.Fatalf("current after final clear = %+v", current)
+	}
+	reloaded = newSyncSessionStore(path)
+	if history := reloaded.history(10); len(history) != 0 {
+		t.Fatalf("persisted history after final clear = %+v", history)
+	}
+}
+
 func TestSyncSessionEndpoints(t *testing.T) {
 	_, pairingMgr, srv, _, _ := setupTestEnv(t)
 	if err := srv.Start(); err != nil {
@@ -237,6 +281,37 @@ func TestSyncSessionEndpoints(t *testing.T) {
 	historyResp.Body.Close()
 	if historyResp.StatusCode != http.StatusOK || len(history) != 1 || history[0].ID != "session-1" {
 		t.Fatalf("history response = status=%d history=%+v", historyResp.StatusCode, history)
+	}
+
+	clearReq, _ := http.NewRequest(http.MethodDelete, baseURL+"/api/sync/session/history", nil)
+	clearReq.Header.Set("Authorization", "Bearer "+token)
+	clearResp, err := client.Do(clearReq)
+	if err != nil {
+		t.Fatalf("clear history request failed: %v", err)
+	}
+	var cleared struct {
+		Cleared int `json:"cleared"`
+	}
+	if err := json.NewDecoder(clearResp.Body).Decode(&cleared); err != nil {
+		t.Fatalf("failed to decode clear history response: %v", err)
+	}
+	clearResp.Body.Close()
+	if clearResp.StatusCode != http.StatusOK || cleared.Cleared != 1 {
+		t.Fatalf("clear history response = status=%d cleared=%d", clearResp.StatusCode, cleared.Cleared)
+	}
+
+	historyReq, _ = http.NewRequest(http.MethodGet, baseURL+"/api/sync/session/history", nil)
+	historyReq.Header.Set("Authorization", "Bearer "+token)
+	historyResp, err = client.Do(historyReq)
+	if err != nil {
+		t.Fatalf("history request after clear failed: %v", err)
+	}
+	if err := json.NewDecoder(historyResp.Body).Decode(&history); err != nil {
+		t.Fatalf("failed to decode history after clear: %v", err)
+	}
+	historyResp.Body.Close()
+	if historyResp.StatusCode != http.StatusOK || len(history) != 0 {
+		t.Fatalf("history after clear = status=%d history=%+v", historyResp.StatusCode, history)
 	}
 
 	malformedResp := post("/api/sync/session/update", "{")

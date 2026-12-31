@@ -50,3 +50,34 @@ func TestReadHistory(t *testing.T) {
 		t.Fatalf("empty history = %#v, err=%v", empty, err)
 	}
 }
+
+func TestClearHistory(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "sync_history.log")
+	logger, err := NewSyncLogger(logPath)
+	if err != nil {
+		t.Fatalf("NewSyncLogger() failed: %v", err)
+	}
+	logger.StartSession("Phone")
+	logger.Log("Music", "CREATE FILE", "file.txt", "5 bytes")
+	if err := logger.EndSession("SUCCESS", "done"); err != nil {
+		t.Fatalf("EndSession() failed: %v", err)
+	}
+
+	if err := ClearHistory(logPath); err != nil {
+		t.Fatalf("ClearHistory() failed: %v", err)
+	}
+	sessions, err := ReadHistory(logPath, 5)
+	if err != nil || len(sessions) != 0 {
+		t.Fatalf("history after clear = %#v, err=%v", sessions, err)
+	}
+	if err := ClearHistory(logPath); err != nil {
+		t.Fatalf("ClearHistory() on empty log failed: %v", err)
+	}
+	if err := ClearHistory(filepath.Join(dir, "missing.log")); err != nil {
+		t.Fatalf("ClearHistory() on missing log failed: %v", err)
+	}
+	if err := ClearHistory(""); err == nil {
+		t.Fatal("ClearHistory() accepted an empty path")
+	}
+}

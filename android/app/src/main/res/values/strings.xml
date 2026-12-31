@@ -43,6 +43,7 @@
     <string name="sync_history_open">Sync History</string>
     <string name="sync_history_title">Sync History</string>
     <string name="sync_history_empty">No sync history yet</string>
+    <string name="sync_history_clear">Clear History</string>
     <string name="pairing_pin_title">Pairing PIN Code</string>
     <string name="btn_dismiss">Dismiss</string>
 

@@ -110,6 +110,9 @@ const ApsuIface = `
       <arg type="i" direction="in" name="limit"/>
       <arg type="s" direction="out" name="jsonString"/>
     </method>
+    <method name="ClearSyncHistory">
+      <arg type="b" direction="out" name="success"/>
+    </method>
     <signal name="StatusChanged">
       <arg type="b" name="phoneFound"/>
       <arg type="b" name="isMounted"/>
@@ -500,6 +503,11 @@ class ApsuHistoryDialog extends ModalDialog.ModalDialog {
         content.add_child(scroll);
         this.contentLayout.add_child(content);
 
+        this._clearButton = this.addButton({
+            label: 'Clear History',
+            action: () => this._clear(),
+        });
+
         this.addButton({
             label: 'Close',
             action: () => this.close(),
@@ -514,6 +522,9 @@ class ApsuHistoryDialog extends ModalDialog.ModalDialog {
         if (!this._ext || !this._ext._proxy) return;
         this._ext._proxy.GetSyncHistoryRemote(10, (result, err) => {
             const sessions = (err || !result || !result[0]) ? [] : parseSyncHistoryJson(result[0]);
+            if (this._clearButton) {
+                this._clearButton.reactive = sessions.length > 0;
+            }
             this._list.destroy_all_children();
             if (sessions.length === 0) {
                 this._list.add_child(new St.Label({
@@ -546,8 +557,21 @@ class ApsuHistoryDialog extends ModalDialog.ModalDialog {
         });
     }
 
+    _clear() {
+        if (!this._ext || !this._ext._proxy || !this._clearButton) return;
+        this._clearButton.reactive = false;
+        this._ext._proxy.ClearSyncHistoryRemote((result, err) => {
+            if (err || !result || !result[0]) {
+                if (this._clearButton) this._clearButton.reactive = true;
+                return;
+            }
+            this._load();
+        });
+    }
+
     destroy() {
         this._list = null;
+        this._clearButton = null;
         this._ext = null;
         super.destroy();
     }

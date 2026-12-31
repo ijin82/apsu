@@ -8,7 +8,10 @@ import (
 	apsusync "apsu/cli/internal/sync"
 )
 
-var syncHistoryLimit int
+var (
+	syncHistoryLimit int
+	syncHistoryClear bool
+)
 
 var syncHistoryCmd = &cobra.Command{
 	Use:   "history",
@@ -17,6 +20,14 @@ var syncHistoryCmd = &cobra.Command{
 		logPath, err := apsusync.GetLogPath()
 		if err != nil {
 			fmt.Printf("Failed to resolve sync history path: %v\n", err)
+			return
+		}
+		if syncHistoryClear {
+			if err := apsusync.ClearHistory(logPath); err != nil {
+				fmt.Printf("Failed to clear sync history: %v\n", err)
+				return
+			}
+			fmt.Println("Sync history cleared.")
 			return
 		}
 		sessions, err := apsusync.ReadHistory(logPath, syncHistoryLimit)
@@ -46,5 +57,6 @@ var syncHistoryCmd = &cobra.Command{
 
 func init() {
 	syncHistoryCmd.Flags().IntVar(&syncHistoryLimit, "limit", 5, "Number of recent sessions to show")
+	syncHistoryCmd.Flags().BoolVar(&syncHistoryClear, "clear", false, "Clear the local sync history")
 	syncCmd.AddCommand(syncHistoryCmd)
 }

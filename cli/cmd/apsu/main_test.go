@@ -235,3 +235,34 @@ func TestSyncHistoryCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncHistoryClearCommand(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	logger, err := apsusync.NewSyncLogger("")
+	if err != nil {
+		t.Fatalf("NewSyncLogger() failed: %v", err)
+	}
+	logger.StartSession("Phone")
+	logger.Log("Music", "CREATE FILE", "a.txt", "1 byte")
+	if err := logger.EndSession("SUCCESS", "done"); err != nil {
+		t.Fatalf("EndSession() failed: %v", err)
+	}
+
+	oldClear := syncHistoryClear
+	t.Cleanup(func() { syncHistoryClear = oldClear })
+	syncHistoryClear = true
+	output := captureStdout(t, func() {
+		syncHistoryCmd.Run(syncHistoryCmd, nil)
+	})
+	if !strings.Contains(output, "Sync history cleared") {
+		t.Fatalf("clear output = %q", output)
+	}
+	logPath, err := apsusync.GetLogPath()
+	if err != nil {
+		t.Fatalf("GetLogPath() failed: %v", err)
+	}
+	sessions, err := apsusync.ReadHistory(logPath, 5)
+	if err != nil || len(sessions) != 0 {
+		t.Fatalf("history after clear = %#v, err=%v", sessions, err)
+	}
+}

@@ -424,6 +424,17 @@ func (d *DaemonService) GetSyncHistory(limit int) (string, *godbus.Error) {
 	return string(data), nil
 }
 
+func (d *DaemonService) ClearSyncHistory() (bool, *godbus.Error) {
+	logPath, err := apsusync.GetLogPath()
+	if err != nil {
+		return false, godbus.NewError("org.apsu.Error.HistoryPath", []interface{}{err.Error()})
+	}
+	if err := apsusync.ClearHistory(logPath); err != nil {
+		return false, godbus.NewError("org.apsu.Error.ClearFailed", []interface{}{err.Error()})
+	}
+	return true, nil
+}
+
 func (d *DaemonService) SetSyncFolderMapping(deviceName, remoteFolder, localPath string) (bool, *godbus.Error) {
 	if deviceName == "" || remoteFolder == "" {
 		return false, godbus.NewError("org.apsu.Error.InvalidArgs", []interface{}{"Device name and remote folder are required"})

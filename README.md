@@ -194,7 +194,7 @@ To prevent accidental data loss:
 3. **Run Sync**: Click **🔄 Sync Now** from the top bar menu or run `apsu sync` in your terminal. The icon will indicate progress without interrupting you with toast notifications.
 
 ### Sync History:
-Use `apsu sync history` (optionally `--limit N`) or the GNOME extension's **📜 Sync History...** entry to inspect recent desktop sessions. The Android app exposes the same history through its **Sync History** dialog (session status, counts, finish time, and per-operation entries); the phone's structured history is persisted across restarts.
+Use `apsu sync history` (optionally `--limit N`) or the GNOME extension's **📜 Sync History...** entry to inspect recent desktop sessions. Add `--clear` to `apsu sync history`, or use **Clear History** in the GNOME dialog, to remove readable desktop sessions. The Android app exposes the phone's structured history through its **Sync History** dialog (session status, counts, finish time, and per-operation entries), with its own **Clear History** button; the phone's history is persisted across restarts. Each surface clears the history it displays, and clearing keeps an in-progress sync session.
 
 ## Quick Usage
 

@@ -304,6 +304,27 @@ func (s *syncSessionStore) history(limit int) []SyncSession {
 	return list
 }
 
+// clear removes finished sessions while preserving an active sync. It returns
+// the number of removed sessions and persists the cleared history.
+func (s *syncSessionStore) clear() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	removed := 0
+	for id, session := range s.sessions {
+		if session.Status == SyncStatusActive {
+			continue
+		}
+		delete(s.sessions, id)
+		removed++
+		if s.currentID == id {
+			s.currentID = ""
+		}
+	}
+	s.saveLocked()
+	return removed
+}
+
 func (s *syncSessionStore) rotateLocked() {
 	if len(s.sessions) <= MaxSyncSessions {
 		return
@@ -337,6 +358,13 @@ func (s *Server) SyncHistory(limit int) []SyncSession {
 		return []SyncSession{}
 	}
 	return s.syncSessions.history(limit)
+}
+
+func (s *Server) ClearSyncHistory() int {
+	if s.syncSessions == nil {
+		return 0
+	}
+	return s.syncSessions.clear()
 }
 
 func (s *Server) handleSyncSessionStart(w http.ResponseWriter, r *http.Request) {
@@ -420,8 +448,13 @@ func (s *Server) handleSyncSessionHistory(w http.ResponseWriter, r *http.Request
 		writeJSONError(w, http.StatusUnauthorized, "unauthorized: valid token required")
 		return
 	}
+	if r.Method == http.MethodDelete {
+		cleared := s.syncSessions.clear()
+		_ = json.NewEncoder(w).Encode(map[string]int{"cleared": cleared})
+		return
+	}
 	if r.Method != http.MethodGet {
-		w.Header().Set("Allow", "GET")
+		w.Header().Set("Allow", "GET, DELETE")
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
