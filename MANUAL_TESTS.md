@@ -344,17 +344,24 @@ that work is done.
 
 ---
 
-## Known Manual-Only Areas (Keep Updated)
+## Manual-Only Coverage Matrix (Keep Updated)
 
-The following areas are currently not covered by automated tests and must be
-checked manually until automated coverage is added:
+The following areas remain manual-only. Automated counterparts are listed where
+they exist; use the linked sections above for the concrete checklists.
 
-- Android Compose UI, SAF picker, runtime permission flows, foreground-service
-  lifecycle, and real-device JNI/native library loading.
-- GNOME Shell indicator/Quick Settings/dialog interactions and compatibility across
-  GNOME 45–48.
-- D-Bus/systemd/GVfs integration and real network discovery (mDNS), pairing,
-  TLS/WebDAV transfers, and one-way sync behavior.
+| Area | Manual verification | Automated counterpart |
+|---|---|---|
+| JNI/native library loading | Section 2; ARM64/other ABI checks on a device/emulator | Native library build (`build_android_native.sh`); no runtime JNI automation |
+| Android Compose UI, SAF picker, runtime permissions, foreground service | Sections 1 and 4; real device/Android version | Pure config/folder/status/session parsing via JVM tests |
+| Android sync progress, notification, and Sync History UI | BUG-3/BUG-4 checks; multi-file sync on a device | Kotlin parse/model tests; UI/notification rendering manual |
+| GNOME Shell indicator, Quick Settings, dialogs, version compatibility | Section 4 and BUG-2/BUG-4 checks on GNOME 45–48 | `helpers.js` Node tests and extension syntax check; Shell interaction manual |
+| GNOME Sync History dialog | BUG-4 checks; open/refresh/close and history contents | History JSON parser Node test; dialog wiring manual |
+| Systemd user service, D-Bus daemon, GVfs mount | Section 3 and end-to-end checks | Go daemon/client/server tests with local HTTP stubs; live integration manual |
+| Real mDNS/subnet discovery, pairing, TLS/WebDAV transfers | Sections 3 and 5 | Probe/TXT/cert/path unit tests; real LAN/device manual |
+| OEM battery/Doze/background behavior and physical ABI loading | BUG-2 checks; `logcat`/`dumpsys` evidence | No emulator/OEM automation |
+| Real Windows/macOS mounter behavior | Platform-specific mount/unmount smoke checks | Fake-command unit tests cover command construction/parsing |
 
-The planned automated-test work for the remaining Go packages, Android pure logic,
-and GNOME helper modules is tracked in `DEV_PLAN.md` (Iterations 2–5).
+Automated coverage currently exists for the Go packages, Android pure logic, and
+GNOME helper modules. `./scripts/test.sh` and CI enforce coverage floors and fail on
+test regressions; manual-only behavior is tracked above and in the per-iteration
+checklists.

@@ -15,7 +15,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [core, cli]
+        include:
+          - module: core
+            min_coverage: 80
+          - module: cli
+            min_coverage: 65
     defaults:
       run:
         working-directory: ${{ matrix.module }}
@@ -40,8 +44,38 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      - name: Test with race detector
-        run: go test -race ./...
+      - name: Test with race detector and coverage
+        run: go test -race -coverprofile=coverage.out ./...
+
+      - name: Enforce coverage threshold
+        run: |
+          total="$(go tool cover -func=coverage.out | awk '/^total:/ {gsub("%", "", $3); print $3}')"
+          echo "Coverage: ${total}% (minimum ${{ matrix.min_coverage }}%)"
+          awk -v total="${total}" -v min="${{ matrix.min_coverage }}" \
+            'BEGIN { exit !(total + 0 >= min + 0) }'
+
+      - name: Generate HTML coverage report
+        run: go tool cover -html=coverage.out -o coverage.html
+
+      - name: Upload coverage artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.module }}
+          path: |
+            ${{ matrix.module }}/coverage.out
+            ${{ matrix.module }}/coverage.html
+
+      - name: Fuzz VFS path helpers
+        if: matrix.module == 'core'
+        run: |
+          go test -run=^$ -fuzz=FuzzResolveSecurePath -fuzztime=10s ./internal/server
+          go test -run=^$ -fuzz=FuzzSplitPath -fuzztime=5s ./internal/server
+
+      - name: Fuzz sync path and protection helpers
+        if: matrix.module == 'cli'
+        run: |
+          go test -run=^$ -fuzz=FuzzIsPathWithin -fuzztime=10s ./internal/sync
+          go test -run=^$ -fuzz=FuzzIsProtectedPath -fuzztime=5s ./internal/sync
 
   android:
     name: Android unit tests
@@ -67,8 +101,26 @@ jobs:
             build-tools;37.0.0
             platform-tools
 
-      - name: Run unit tests and build debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon --console=plain
+      - name: Run unit tests, build debug APK, and generate coverage
+        run: ./gradlew testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport --no-daemon --console=plain
+
+      - name: Enforce Android coverage floor
+        shell: bash
+        run: |
+          report="app/build/reports/coverage/test/debug/report.xml"
+          counter="$(grep -o '<counter type="LINE" missed="[0-9]*" covered="[0-9]*"/>' "${report}" | tail -1)"
+          missed="$(echo "${counter}" | sed -E 's/.*missed="([0-9]+)".*/\1/')"
+          covered="$(echo "${counter}" | sed -E 's/.*covered="([0-9]+)".*/\1/')"
+          total=$((missed + covered))
+          percent=$((total > 0 ? covered * 100 / total : 0))
+          echo "Android line coverage: ${percent}% (minimum 10%)"
+          [ "${percent}" -ge 10 ]
+
+      - name: Upload Android coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-android
+          path: android/app/build/reports/coverage/test/debug/
 
   quality:
     name: Language and GNOME helper checks
@@ -88,5 +140,14 @@ jobs:
           node --check gnome-extension/extension.js
           node --check gnome-extension/helpers.js
 
-      - name: GNOME extension helper tests
-        run: node --test tests/gnome-extension/helpers.test.mjs
+      - name: GNOME extension helper tests with coverage
+        run: node --experimental-test-coverage --test-coverage-lines=70 --test-coverage-functions=70 --test-coverage-branches=60 --test tests/gnome-extension/helpers.test.mjs
+
+      - name: Install shellcheck and bats
+        run: sudo apt-get update && sudo apt-get install -y shellcheck bats
+
+      - name: ShellCheck
+        run: shellcheck scripts/*.sh
+
+      - name: Shell script tests
+        run: bats tests/scripts

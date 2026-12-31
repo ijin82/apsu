@@ -154,13 +154,16 @@ Run all automated checks with the unified local runner:
 ./scripts/test.sh
 ```
 
-It runs the language-policy audit, Go formatting/vet/race tests for `core` and
-`cli`, GNOME extension helper tests, and the Android unit-test/debug build. Missing
-toolchains (Go, Node, Java/Android SDK) are reported as `SKIP` with a reason; any
-executed failure makes the script exit non-zero.
+It runs the language-policy audit, Go formatting/vet/race tests with coverage
+thresholds for `core` and `cli`, GNOME extension helper tests with Node coverage
+thresholds, and Android unit tests/debug build with a JaCoCo report and floor.
+Shell script checks use shellcheck and Bats when available. Missing toolchains are
+reported as `SKIP` with a reason; any executed failure makes the script exit
+non-zero.
 
-The same checks run in GitHub Actions via `.github/workflows/ci.yml`. CI does not
-upload APKs or use signing secrets.
+The same checks run in GitHub Actions via `.github/workflows/ci.yml`, which also
+runs bounded Go fuzz targets and uploads coverage artifacts. CI does not upload APKs
+or use signing secrets.
 
 ## 🔄 Synchronized Folders (Desktop ➔ Phone One-Way Sync)
 

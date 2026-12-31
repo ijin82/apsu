@@ -50,15 +50,15 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–6, 8, 9, 10, 11, and 13:
+Updated after Iterations 1–6, 8–13:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
 | `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 85.7%; auth 94.4%, server 85.3%, storage 93.1%, discovery 95.8%, cmd/server 33.3% |
 | `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 69.8%; client 80.4%, dbus 39.4%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 85.2%, cmd/apsu 24.0% |
-| `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest` (23 JVM tests) | coverage not measured yet (JaCoCo planned) |
-| `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests | `helpers.test.mjs` (11 Node tests) | coverage not measured yet (Node coverage planned) |
-| `scripts/` | Bash | None | 0% automated |
+| `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest` (23 JVM tests) | JaCoCo line coverage 13.6% overall (UI/Service untested); floor 10% |
+| `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests with coverage | `helpers.test.mjs` (12 Node tests) | lines 99.22%, branches 92.17%, functions 97.14% |
+| `scripts/` | Bash; shellcheck; Bats | 2 Bats tests + shellcheck | n/a |
 
 Unified local runner: `./scripts/test.sh`. CI workflow:
 `.github/workflows/ci.yml` (Go, Android unit tests, language and GNOME helper
@@ -109,11 +109,11 @@ Initial targets (to be revisited after Iterations 2–5 establish the real basel
 
 | Component | Measurement | Current baseline | Initial target |
 |---|---|---|---|
-| `core/` | `go test -cover` | total 85.7%; auth 94.4%, server 85.3%, storage 93.1%, discovery 95.8%, cmd/server 33.3% | overall ≥70%; auth ≥90%; server ≥80%; storage ≥80%; discovery/cmd logic covered |
-| `cli/` | `go test -cover` | total 69.8%; client 80.4%, dbus 39.4%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 85.2%, cmd/apsu 24.0% | overall ≥60%; sync ≥80%; keyring ≥75%; client/mount ≥60%; dbus/discovery/cmd >0% |
-| `android/` | JUnit (JaCoCo added in Iteration 12) | 23 JVM tests; coverage not measured yet | pure Kotlin logic ≥70%; UI/device flows manual |
-| `gnome-extension/` | Node test runner (coverage in Iteration 12) | 11 helper tests; coverage not measured yet | extracted helper modules ≥70%; Shell UI manual |
-| `scripts/` | shellcheck + script tests (to be added) | 0% | critical argument/path-safety logic tested; destructive paths dry-run |
+| `core/` | `go test -cover`, threshold 80% | total 85.7%; auth 94.4%, server 85.3%, storage 93.1%, discovery 95.8%, cmd/server 33.3% | overall ≥80% enforced |
+| `cli/` | `go test -cover`, threshold 65% | total 69.8%; client 80.4%, dbus 39.4%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 85.2%, cmd/apsu 24.0% | overall ≥65% enforced |
+| `android/` | JaCoCo unit-test report, floor 10% | 23 JVM tests; line coverage 13.6% (UI/Service untested) | overall floor 10%; pure-logic classes covered by JVM tests |
+| `gnome-extension/` | Node test coverage, lines/functions 70%, branches 60% | 12 helper tests; lines 99.22%, branches 92.17%, functions 97.14% | thresholds enforced |
+| `scripts/` | shellcheck + Bats | 2 Bats tests; shellcheck clean | shellcheck clean; script tests pass |
 
 Example coverage commands:
 
@@ -164,7 +164,7 @@ Coordination notes:
 - [x] **Iteration 9** — Persistent Android background connection and disconnect visibility (BUG-2, device verification pending).
 - [x] **Iteration 10** — Live sync progress on the phone (BUG-3, manual verification pending).
 - [x] **Iteration 11** — Sync session history/log visibility (BUG-4, manual verification pending).
-- [ ] **Iteration 12** — Broadened automated coverage, fuzz/race tests, and coverage reporting.
+- [x] **Iteration 12** — Broadened automated coverage, fuzz/race tests, and coverage reporting (remote CI verification pending).
 - [x] **Iteration 13** — Remove legacy qSync configuration support (manual verification pending).
 
 ---
@@ -642,41 +642,44 @@ directories created/deleted, skipped items, errors).
 
 ---
 
-## Iteration 12 — Broadened Automated Coverage, Fuzz/Race Tests & Reporting (Planned)
+## Iteration 12 — Broadened Automated Coverage, Fuzz/Race Tests & Reporting (Implemented; remote CI verification pending)
 
 **Goal:** Close the remaining automation gaps, add fuzz/race coverage for security-
 and data-safety-critical paths, and make coverage visible and enforceable.
 
 **Changes:**
 
-- [ ] Integrate coverage profile generation into the unified test runner/CI
-  (depends on Iteration 6), publish reports as CI artifacts, and fail when any
-  component drops below its recorded threshold.
-- [ ] Add Go fuzz tests for WebDAV/VFS path resolution (`core/internal/server`) and
-  sync source scanning/symlink handling/deletion safeguards (`cli/internal/sync`).
-- [ ] Run the Go suites with `-race` in CI and locally; document any known
-  test-only race exclusions (avoid blanket skips).
-- [ ] Enable Android code-coverage reporting (JaCoCo) for JVM tests; add Robolectric
-  tests for `ApsuService` lifecycle/config handling if practical; add Compose
-  instrumentation tests for critical UI only if an emulator is available.
-- [ ] Add Node coverage reporting for GNOME helper modules; add mocked D-Bus proxy
-  tests where the proxy layer can be isolated; keep real Shell UI manual.
-- [ ] Add `shellcheck` and Bats tests for the helper/argument/path logic in
-  `scripts/` (using dry-run/temporary directories; never destructive).
-- [ ] Maintain a manual-only coverage matrix in `MANUAL_TESTS.md` listing JNI,
-  SAF, real mDNS/network, GNOME Shell UI, systemd/GVfs, and device-specific checks.
-- [ ] Record coverage results and target adjustments in this plan after each
-  iteration.
+- [x] Integrate coverage profile generation into `scripts/test.sh` and CI
+  (`coverage.out`/`coverage.html` artifacts, Go thresholds 80%/65%, Node
+  lines/functions 70% and branches 60%, Android JaCoCo floor 10%).
+- [x] Add Go fuzz targets for `splitPath`, `resolveSecurePath`, `isPathWithin`, and
+  `IsProtectedPath`; ran each for a bounded time without crashes.
+- [x] Keep `-race` in both Go modules in CI and the local runner; no test-only race
+  exclusions were needed.
+- [x] Enable Android JaCoCo for JVM tests and run
+  `createDebugUnitTestCoverageReport`; record 13.6% overall line coverage with the
+  UI/Service classes intentionally not unit-tested. Robolectric/Compose
+  instrumentation were not added because no emulator harness is part of the current
+  workflow; pure logic has JVM tests.
+- [x] Add Node coverage thresholds for GNOME helpers; keep Shell UI manual and
+  document the manual-only matrix.
+- [x] Add `shellcheck` and 2 Bats script tests (language audit + extension packaging
+  includes `helpers.js`); local run: 17 passed, 0 failed, 0 skipped.
+- [x] Replace the manual-only list in `MANUAL_TESTS.md` with a coverage matrix
+  covering JNI, SAF, mDNS/network, GNOME UI, systemd/GVfs, OEM/Doze, and mounter
+  platforms.
+- [x] Record measured coverage and adjusted targets in this plan.
 
 **Verification:**
 
-- [ ] The unified test script prints per-component coverage and fails below the
+- [x] The unified test script prints per-component coverage and enforces the
   configured thresholds.
-- [ ] Fuzz targets run for a bounded time without crashes or hangs.
-- [ ] `go test -race ./...` passes in both Go modules; Android/GNOME/script tests
-  pass where toolchains are available.
-- [ ] Coverage reports are accessible from CI/local output and match the documented
-  baseline/targets.
+- [x] Fuzz targets run for a bounded time without crashes or hangs.
+- [x] `go test -race ./...` passes in both Go modules; Android/GNOME/script tests
+  pass with the available toolchains.
+- [x] Coverage reports are generated locally and configured as CI artifacts; local
+  results match the documented baseline/targets.
+- [ ] First remote CI run confirms artifact upload and fuzz steps (pending push/PR).
 
 ---
 

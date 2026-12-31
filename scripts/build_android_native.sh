@@ -28,7 +28,7 @@ build_arch() {
      printf '#!/bin/bash\n/usr/local/android_sdk/ndk-bundle/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=%s \"\$@\"\n' '$clang_target' > /tmp/target-clang; \
      chmod +x /tmp/target-clang; \
      export CC=/tmp/target-clang; \
-     CGO_ENABLED=1 GOOS=android GOARCH=$goarch GOARM=$goarm go build -ldflags="-w" -buildmode=c-shared -o /core/libapsuserver.so ./jni_bridge.go"
+     CGO_ENABLED=1 GOOS=android GOARCH=$goarch GOARM=$goarm go build -ldflags=-w -buildmode=c-shared -o /core/libapsuserver.so ./jni_bridge.go"
 
   cp "$REPO_ROOT/core/libapsuserver.so" "$out_dir/libapsuserver.so"
   rm -f "$REPO_ROOT/core/libapsuserver.so" "$REPO_ROOT/core/libapsuserver.h"

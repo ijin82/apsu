@@ -7,7 +7,7 @@
 set -u
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "${ROOT_DIR}"
+cd "${ROOT_DIR}" || exit 1
 
 PASS_COUNT=0
 FAIL_COUNT=0
@@ -65,6 +65,41 @@ check_go_format() {
     return 0
 }
 
+run_go_tests() {
+    local module="$1"
+    local min_coverage="$2"
+    local profile
+    profile="$(mktemp "${TMPDIR:-/tmp}/apsu-${module}-coverage.XXXXXX")"
+
+    echo ""
+    echo "==> Go (${module}) tests (race + coverage)"
+    if (cd "${module}" && go test -race -coverprofile="${profile}" ./...); then
+        pass "Go (${module}) tests (race)"
+    else
+        fail "Go (${module}) tests (race)"
+        rm -f "${profile}"
+        return
+    fi
+
+    local total
+    total="$(cd "${module}" && go tool cover -func="${profile}" | awk '/^total:/ {gsub("%", "", $3); print $3}')"
+    echo "Go (${module}) coverage: ${total}% (minimum ${min_coverage}%)"
+    if awk -v total="${total}" -v min="${min_coverage}" 'BEGIN { exit !(total + 0 >= min + 0) }'; then
+        pass "Go (${module}) coverage >= ${min_coverage}%"
+    else
+        fail "Go (${module}) coverage >= ${min_coverage}%"
+    fi
+    rm -f "${profile}"
+}
+
+# shellcheck disable=SC2317
+check_shell_syntax() {
+    local file
+    for file in scripts/*.sh; do
+        bash -n "${file}" || return 1
+    done
+}
+
 echo "=================================================="
 echo " Apsu automated checks"
 echo "=================================================="
@@ -87,7 +122,12 @@ if command -v go >/dev/null 2>&1; then
             fail "Go (${module}) gofmt"
         fi
         run_in_dir "Go (${module}) vet" "${module}" go vet ./...
-        run_in_dir "Go (${module}) tests (race)" "${module}" go test -race ./...
+        case "${module}" in
+            core) min_coverage=80 ;;
+            cli) min_coverage=65 ;;
+            *) min_coverage=60 ;;
+        esac
+        run_go_tests "${module}" "${min_coverage}"
     done
 else
     skip "Go core/cli checks: go is not installed"
@@ -97,7 +137,12 @@ fi
 if command -v node >/dev/null 2>&1; then
     run "GNOME extension syntax (extension.js)" node --check gnome-extension/extension.js
     run "GNOME extension syntax (helpers.js)" node --check gnome-extension/helpers.js
-    run "GNOME extension helper tests" node --test tests/gnome-extension/helpers.test.mjs
+    run "GNOME extension helper tests + coverage" node \
+        --experimental-test-coverage \
+        --test-coverage-lines=70 \
+        --test-coverage-functions=70 \
+        --test-coverage-branches=60 \
+        --test tests/gnome-extension/helpers.test.mjs
 else
     skip "GNOME extension checks: node is not installed"
 fi
@@ -127,15 +172,46 @@ else
         skip "Android unit tests/build: Android SDK is not installed (set ANDROID_HOME)"
     else
         echo ""
-        echo "==> Android unit tests + debug build (SDK: ${android_sdk})"
+        echo "==> Android unit tests + debug build + JaCoCo (SDK: ${android_sdk})"
         if (cd android && ANDROID_HOME="${android_sdk}" ANDROID_SDK_ROOT="${android_sdk}" \
-            ./gradlew testDebugUnitTest assembleDebug --console=plain); then
-            pass "Android unit tests + debug build"
+            ./gradlew testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport --console=plain); then
+            pass "Android unit tests + debug build + JaCoCo"
+            report="android/app/build/reports/coverage/test/debug/report.xml"
+            if [ -f "${report}" ]; then
+                line_counter="$(grep -o '<counter type="LINE" missed="[0-9]*" covered="[0-9]*"/>' "${report}" | tail -1)"
+                missed="$(echo "${line_counter}" | sed -E 's/.*missed="([0-9]+)".*/\1/')"
+                covered="$(echo "${line_counter}" | sed -E 's/.*covered="([0-9]+)".*/\1/')"
+                total=$((missed + covered))
+                percent=$((total > 0 ? covered * 100 / total : 0))
+                echo "Android line coverage: ${percent}% (minimum 10%)"
+                if [ "${percent}" -ge 10 ]; then
+                    pass "Android coverage >= 10%"
+                else
+                    fail "Android coverage >= 10%"
+                fi
+            else
+                fail "Android coverage report missing"
+            fi
         else
-            fail "Android unit tests + debug build"
+            fail "Android unit tests + debug build + JaCoCo"
         fi
     fi
 fi
+
+# 5. Shell scripts
+if command -v shellcheck >/dev/null 2>&1; then
+    run "Shell scripts (shellcheck)" shellcheck scripts/*.sh
+else
+    skip "Shell scripts (shellcheck): shellcheck is not installed"
+fi
+
+if command -v bats >/dev/null 2>&1 && [ -d tests/scripts ]; then
+    run "Shell script tests (Bats)" bats tests/scripts
+else
+    skip "Shell script tests (Bats): bats is not installed or tests/scripts is missing"
+fi
+
+run "Shell scripts syntax (bash -n)" check_shell_syntax
 
 echo ""
 echo "=================================================="
