@@ -79,7 +79,6 @@ func (l *linuxMounter) Unmount(ip string, port int) error {
 	}
 	patterns := []string{
 		fmt.Sprintf("dav://apsu@%s:%d/", ip, port),
-		fmt.Sprintf("dav://qsync@%s:%d/", ip, port),
 		fmt.Sprintf("dav://%s:%d/", ip, port),
 	}
 

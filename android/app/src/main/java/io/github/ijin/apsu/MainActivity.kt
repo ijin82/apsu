@@ -235,10 +235,6 @@ class MainActivity : ComponentActivity() {
 
     private fun ensureDefaultDownloadFolder() {
         val configFile = File(filesDir, "apsu_config.json")
-        val oldConfigFile = File(filesDir, "qsync_config.json")
-        if (!configFile.exists() && oldConfigFile.exists()) {
-            try { oldConfigFile.copyTo(configFile) } catch (ignored: Exception) {}
-        }
         if (!configFile.exists()) {
             val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             val downloadPath = downloadDir.absolutePath
@@ -366,7 +362,7 @@ fun ApsuMainScreen(
                         val key = keys.next()
                         val dev = devsObj.optJSONObject(key)
                         if (dev != null) {
-                            val token = dev.optString("token_hash", dev.optString("token", key))
+                            val token = dev.optString("token_hash", key)
                             val dName = dev.optString("device_name", context.getString(R.string.paired_devices_unknown_name))
                             val createdAt = dev.optString("created_at", "")
                             val lastUsed = dev.optString("last_used", "")

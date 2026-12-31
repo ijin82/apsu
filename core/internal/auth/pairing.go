@@ -163,11 +163,5 @@ func (p *PairingManager) IsTokenValid(token string) bool {
 		return true
 	}
 
-	// Legacy fallback: direct plaintext token
-	if _, exists := cfg.TrustedDevices[token]; exists {
-		go p.store.UpdateDeviceLastUsed(token)
-		return true
-	}
-
 	return false
 }

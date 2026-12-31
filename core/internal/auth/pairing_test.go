@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -143,9 +144,6 @@ func TestTokenHashingAndStorage(t *testing.T) {
 	if !exists {
 		t.Fatalf("expected token hash %s to exist in config", expectedHash)
 	}
-	if dev.Token != "" {
-		t.Fatalf("security violation: dev.Token contains plaintext token!")
-	}
 	if dev.TokenHash != expectedHash {
 		t.Fatalf("expected TokenHash %s, got %s", expectedHash, dev.TokenHash)
 	}
@@ -156,6 +154,36 @@ func TestTokenHashingAndStorage(t *testing.T) {
 	}
 	if mgr.IsTokenValid(token) {
 		t.Fatalf("revoked token should no longer be valid")
+	}
+}
+
+func TestLegacyPlaintextTokenIsRejected(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), "config")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatalf("failed to create config dir: %v", err)
+	}
+	config := `{
+		"server_name": "Legacy",
+		"port": 8484,
+		"folders": [],
+		"trusted_devices": {
+			"legacy-plain-token": {
+				"device_name": "Legacy PC",
+				"created_at": "2025-01-02T03:04:05Z",
+				"last_used": "2025-01-02T03:04:05Z"
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(configDir, "apsu_config.json"), []byte(config), 0600); err != nil {
+		t.Fatalf("failed to write legacy config: %v", err)
+	}
+	store, err := storage.NewManager(configDir)
+	if err != nil {
+		t.Fatalf("NewManager() failed: %v", err)
+	}
+	mgr := NewPairingManager(store)
+	if mgr.IsTokenValid("legacy-plain-token") {
+		t.Fatal("legacy plaintext token was accepted")
 	}
 }
 

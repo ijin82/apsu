@@ -137,9 +137,8 @@ explicitly expected to work offline.
 - [ ] Disabling autostart (`systemctl --user disable apsu.service`) leaves the daemon
   off at login and the Quick Settings toggle off; enabling/starting it manually
   works.
-- [ ] Client config and keyring storage persist across restarts; migration from the
-  older config format works (remove/rename the new config and verify readable
-  legacy behavior).
+- [ ] Client config and keyring storage persist across restarts for the current
+  Apsu config format (`~/.config/apsu/client_config.json`).
 - [ ] Two running Apsu clients/daemons do not corrupt pairing/config state.
 
 ### Iteration 3 — CLI Coverage Manual-Only Checks
@@ -151,6 +150,17 @@ explicitly expected to work offline.
   and `gio mount -l` reflects the expected state.
 - [ ] `apsu service start/stop/restart/status` work against the real systemd user
   service, and the running daemon answers the GNOME extension via D-Bus.
+
+### Iteration 13 — Legacy Configuration Removal
+- [ ] With only a legacy `~/.config/qsync/client_config.json` present, `apsu status`
+  shows no paired devices and does not copy/migrate the legacy file.
+- [ ] A current `~/.config/apsu/client_config.json` with paired devices and sync
+  mappings still loads and persists across restarts.
+- [ ] Android with a current `apsu_config.json` loads paired devices and settings; a
+  leftover `qsync_config.json` is ignored, and a fresh config is created when no
+  current config exists.
+- [ ] A config containing only legacy plaintext `token` fields no longer
+  authenticates; the device must be paired again.
 
 ---
 

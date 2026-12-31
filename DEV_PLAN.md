@@ -37,6 +37,10 @@ the full rules.
   legacy copy so only one Apsu extension is present. A first-time install of the
   canonical UUID needs one GNOME session restart; later updates use
   `ReloadExtension`/disable-enable.
+- **No legacy qSync config support:** Only current Apsu config formats are supported.
+  qSync config migration, plaintext trusted-token fields, Android
+  `qsync_config.json` migration, and legacy qsync mount URIs are intentionally
+  removed (Iteration 13).
 - **Versions:** Do not bump versions automatically; bump only when the user explicitly
   asks, and keep CLI, Android, GNOME metadata, tags, and release scripts consistent.
 - **Deliverables:** Code changes come with tests; documentation is updated in the
@@ -46,12 +50,12 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–3:
+Updated after Iterations 1–3 and 13:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
-| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 87.5%; auth 92.0%, server 87.8%, storage 93.8%, discovery 95.8%, cmd/server 33.3% |
-| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 70.1%; client 89.1%, dbus 39.9%, discovery 63.9%, keyring 79.5%, mount 91.9%, sync 87.5%, cmd/apsu 21.1% |
+| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 87.4%; auth 94.4%, server 87.8%, storage 93.1%, discovery 95.8%, cmd/server 33.3% |
+| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 70.0%; client 89.1%, dbus 39.9%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 87.5%, cmd/apsu 21.1% |
 | `android/` | Gradle/Kotlin + Compose; `assembleDebug` | None (no `src/test` or `src/androidTest` sources; no unit-test dependencies declared) | 0% automated |
 | `gnome-extension/` | GJS; `package_gnome_extension.sh` | None | 0% automated |
 | `scripts/` | Bash | None | 0% automated |
@@ -97,8 +101,8 @@ Initial targets (to be revisited after Iterations 2–5 establish the real basel
 
 | Component | Measurement | Current baseline | Initial target |
 |---|---|---|---|
-| `core/` | `go test -cover` | total 87.5%; auth 92.0%, server 87.8%, storage 93.8%, discovery 95.8%, cmd/server 33.3% | overall ≥70%; auth ≥90%; server ≥80%; storage ≥80%; discovery/cmd logic covered |
-| `cli/` | `go test -cover` | total 70.1%; client 89.1%, dbus 39.9%, discovery 63.9%, keyring 79.5%, mount 91.9%, sync 87.5%, cmd/apsu 21.1% | overall ≥60%; sync ≥80%; keyring ≥75%; client/mount ≥60%; dbus/discovery/cmd >0% |
+| `core/` | `go test -cover` | total 87.4%; auth 94.4%, server 87.8%, storage 93.1%, discovery 95.8%, cmd/server 33.3% | overall ≥70%; auth ≥90%; server ≥80%; storage ≥80%; discovery/cmd logic covered |
+| `cli/` | `go test -cover` | total 70.0%; client 89.1%, dbus 39.9%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 87.5%, cmd/apsu 21.1% | overall ≥60%; sync ≥80%; keyring ≥75%; client/mount ≥60%; dbus/discovery/cmd >0% |
 | `android/` | JUnit + JaCoCo (to be added) | 0% (no unit tests) | pure Kotlin logic ≥70%; UI/device flows manual |
 | `gnome-extension/` | Node test runner coverage (to be added) | 0% (no tests) | extracted helper modules ≥70%; Shell UI manual |
 | `scripts/` | shellcheck + script tests (to be added) | 0% | critical argument/path-safety logic tested; destructive paths dry-run |
@@ -153,6 +157,7 @@ Coordination notes:
 - [ ] **Iteration 10** — Live sync progress on the phone (BUG-3).
 - [ ] **Iteration 11** — Sync session history/log visibility (BUG-4).
 - [ ] **Iteration 12** — Broadened automated coverage, fuzz/race tests, and coverage reporting.
+- [x] **Iteration 13** — Remove legacy qSync configuration support (manual verification pending).
 
 ---
 
@@ -280,8 +285,8 @@ changing user-facing localization content.
 - [x] Extend `cli/internal/sync` tests: no sync folders, invalid/skipped mappings,
   fetch-info failure, file updates, upload/delete/directory errors, connection loss,
   mass-deletion guard, and logger formatting/write errors.
-- [x] Extend `cli/internal/keyring` tests: legacy `qsync` config migration, malformed
-  JSON, batch mappings and preservation, TLS device fields, and normalized maps.
+- [x] Extend `cli/internal/keyring` tests: malformed JSON, batch mappings and
+  preservation, TLS device fields, and normalized maps.
   `loadConfigLocked` now initializes `SyncMappings` when absent, consistent with the
   other maps.
 - [x] Document live D-Bus/systemd/GVfs/network scenarios in `MANUAL_TESTS.md`.
@@ -308,8 +313,8 @@ changing user-facing localization content.
   preserving the wire format.
 - [ ] Extract folder validation and sync-target rules (including the root-storage
   guard) into pure functions and test them.
-- [ ] Add tests for backward-compatible parsing of older config fields
-  (`token` vs `token_hash`, missing optional fields, malformed JSON).
+- [ ] Add tests for current config parsing: missing optional fields and malformed
+  JSON, with `token_hash` as the only trusted-token representation.
 - [ ] Add manual UI/SAF/foreground-service/JNI checks to `MANUAL_TESTS.md` where
   Compose/device behavior cannot be unit-tested.
 
@@ -634,6 +639,38 @@ and data-safety-critical paths, and make coverage visible and enforceable.
   pass where toolchains are available.
 - [ ] Coverage reports are accessible from CI/local output and match the documented
   baseline/targets.
+
+---
+
+## Iteration 13 — Remove Legacy qSync Configuration Support (Completed; manual verification pending)
+
+**Goal:** Remove all legacy qSync configuration migrations and compatibility
+fallbacks; only current Apsu config formats are supported.
+
+**Changes:**
+
+- [x] `cli/internal/keyring`: removed migration from
+  `~/.config/qsync/client_config.json`. Only `~/.config/apsu/client_config.json` is
+  read; the test now asserts that a legacy qSync config is ignored.
+- [x] `core/internal/storage` and `core/internal/auth`: removed the legacy plaintext
+  `token` field, load-time plaintext-token migration, and the plaintext-token
+  fallback in `IsTokenValid`. Tests assert that legacy plaintext tokens are rejected
+  and are not hashed/migrated during load.
+- [x] Android: removed the `qsync_config.json` copy/migration and the legacy `token`
+  field fallback when reading trusted devices.
+- [x] `cli/internal/mount`: removed the legacy `dav://qsync@...` unmount URI pattern;
+  the mount tests assert that it is no longer attempted.
+- [x] `README.md`: removed the automatic-migration claim.
+- [x] Documented the no-legacy-config policy in `AGENTS.md` and this plan.
+
+**Verification:**
+
+- [x] `core` and `cli`: `gofmt`, `go vet`, and `go test -race ./...` pass.
+- [x] Android build (`testDebugUnitTest assembleDebug`) passes with the rebuilt
+  arm64 native core.
+- [x] `./scripts/check_language.sh` passes.
+- [ ] Manual: legacy qSync files are ignored and current-format configs still load
+  and persist.
 
 ---
 

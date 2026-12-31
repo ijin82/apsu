@@ -25,7 +25,7 @@ func TestNormalizeServerKey(t *testing.T) {
 	}
 }
 
-func TestLegacyConfigMigrationFromQSync(t *testing.T) {
+func TestLegacyQSyncConfigIsIgnored(t *testing.T) {
 	tempDir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", tempDir)
 	legacyDir := filepath.Join(tempDir, "qsync")
@@ -44,20 +44,14 @@ func TestLegacyConfigMigrationFromQSync(t *testing.T) {
 	}
 
 	cfg, err := LoadConfig()
-	if err != nil {
-		t.Fatalf("LoadConfig() failed: %v", err)
+	if err == nil || !os.IsNotExist(err) {
+		t.Fatalf("LoadConfig() error = %v, want missing current config", err)
 	}
-	if cfg.LastServerName != "Legacy Phone" || cfg.LastServerIP != "192.168.1.50" || cfg.LastServerPort != 8484 {
-		t.Fatalf("migrated server info = %+v", cfg)
+	if cfg.LastServerName != "" || len(cfg.PairedDevices) != 0 || len(cfg.SyncMappings) != 0 {
+		t.Fatalf("legacy qSync config was loaded: %+v", cfg)
 	}
-	if cfg.PairedDevices["Legacy Phone"].IP != "192.168.1.50" {
-		t.Fatalf("migrated paired devices = %+v", cfg.PairedDevices)
-	}
-	if cfg.SyncMappings["Legacy Phone"]["Music"] != "/home/user/Music" {
-		t.Fatalf("migrated sync mappings = %+v", cfg.SyncMappings)
-	}
-	if _, err := os.Stat(filepath.Join(tempDir, "apsu", "client_config.json")); err != nil {
-		t.Fatalf("migrated config file was not created: %v", err)
+	if _, err := os.Stat(filepath.Join(tempDir, "apsu", "client_config.json")); !os.IsNotExist(err) {
+		t.Fatalf("legacy qSync config was migrated: %v", err)
 	}
 }
 

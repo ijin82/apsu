@@ -49,14 +49,7 @@ func getConfigPath() (string, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
-	targetConfig := filepath.Join(dir, "client_config.json")
-	if _, err := os.Stat(targetConfig); os.IsNotExist(err) {
-		oldConfig := filepath.Join(configDir, "qsync", "client_config.json")
-		if data, err := os.ReadFile(oldConfig); err == nil {
-			_ = os.WriteFile(targetConfig, data, 0600)
-		}
-	}
-	return targetConfig, nil
+	return filepath.Join(dir, "client_config.json"), nil
 }
 
 func saveConfigLocked(cfg Config) error {

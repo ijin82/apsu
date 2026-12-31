@@ -26,7 +26,6 @@ type SharedFolder struct {
 
 type TrustedDevice struct {
 	TokenHash  string    `json:"token_hash,omitempty"`
-	Token      string    `json:"token,omitempty"` // legacy compatibility
 	DeviceName string    `json:"device_name"`
 	CreatedAt  time.Time `json:"created_at"`
 	LastUsed   time.Time `json:"last_used"`
@@ -98,30 +97,6 @@ func (m *Manager) loadLocked() error {
 
 	if cfg.TrustedDevices == nil {
 		cfg.TrustedDevices = make(map[string]TrustedDevice)
-	} else {
-		// Migrate any plaintext tokens to SHA-256 hashes
-		migrated := make(map[string]TrustedDevice)
-		needSave := false
-		for k, v := range cfg.TrustedDevices {
-			if v.TokenHash == "" {
-				raw := k
-				if v.Token != "" {
-					raw = v.Token
-				}
-				h := HashToken(raw)
-				v.TokenHash = h
-				v.Token = "" // remove plaintext token from memory and disk
-				migrated[h] = v
-				needSave = true
-			} else {
-				migrated[k] = v
-			}
-		}
-		cfg.TrustedDevices = migrated
-		if needSave {
-			m.config = cfg
-			_ = m.saveLocked()
-		}
 	}
 	if cfg.Folders == nil {
 		cfg.Folders = make([]SharedFolder, 0)

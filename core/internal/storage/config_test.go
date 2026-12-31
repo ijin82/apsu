@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -115,7 +114,7 @@ func TestConfigRoundTrip(t *testing.T) {
 	if !ok {
 		t.Fatalf("trusted device with hash %s was not persisted", hash)
 	}
-	if dev.DeviceName != "Desktop" || dev.TokenHash != hash || dev.Token != "" {
+	if dev.DeviceName != "Desktop" || dev.TokenHash != hash {
 		t.Fatalf("reloaded device = %#v", dev)
 	}
 }
@@ -204,7 +203,7 @@ func TestTrustedDeviceLifecycle(t *testing.T) {
 	if !ok {
 		t.Fatalf("trusted device hash %s not found", hash)
 	}
-	if dev.TokenHash != hash || dev.Token != "" || dev.DeviceName != "Desktop" {
+	if dev.TokenHash != hash || dev.DeviceName != "Desktop" {
 		t.Fatalf("stored device = %#v", dev)
 	}
 	if dev.CreatedAt.IsZero() || dev.LastUsed.IsZero() {
@@ -244,79 +243,56 @@ func TestTrustedDeviceLifecycle(t *testing.T) {
 	}
 }
 
-func TestLoadMigratesPlaintextTokens(t *testing.T) {
+func TestLoadDoesNotMigratePlaintextTokens(t *testing.T) {
 	configDir := filepath.Join(t.TempDir(), "config")
 	if err := os.MkdirAll(configDir, 0755); err != nil {
 		t.Fatalf("failed to create config dir: %v", err)
 	}
-	legacy := map[string]any{
+	legacyConfig := `{
 		"server_name": "Legacy",
-		"port":        8484,
-		"folders":     []any{},
-		"trusted_devices": map[string]any{
-			"raw-key-token": map[string]any{
+		"port": 8484,
+		"folders": [],
+		"trusted_devices": {
+			"raw-key-token": {
 				"device_name": "Raw Key PC",
-				"created_at":  "2025-01-02T03:04:05Z",
-				"last_used":   "2025-01-02T03:04:05Z",
+				"created_at": "2025-01-02T03:04:05Z",
+				"last_used": "2025-01-02T03:04:05Z"
 			},
-			"key-with-token": map[string]any{
-				"token":       "plain-token-value",
+			"key-with-token": {
+				"token": "plain-token-value",
 				"device_name": "Token Field PC",
-				"created_at":  "2025-02-03T04:05:06Z",
-				"last_used":   "2025-02-03T04:05:06Z",
-			},
-		},
-	}
-	data, err := json.Marshal(legacy)
-	if err != nil {
-		t.Fatalf("failed to marshal legacy config: %v", err)
-	}
+				"created_at": "2025-02-03T04:05:06Z",
+				"last_used": "2025-02-03T04:05:06Z"
+			}
+		}
+	}`
 	configPath := filepath.Join(configDir, "apsu_config.json")
-	if err := os.WriteFile(configPath, data, 0600); err != nil {
+	if err := os.WriteFile(configPath, []byte(legacyConfig), 0600); err != nil {
 		t.Fatalf("failed to write legacy config: %v", err)
 	}
 
 	mgr, err := NewManager(configDir)
 	if err != nil {
-		t.Fatalf("NewManager() migration failed: %v", err)
+		t.Fatalf("NewManager() failed: %v", err)
 	}
 	cfg := mgr.GetConfig()
 	rawHash := HashToken("raw-key-token")
 	plainHash := HashToken("plain-token-value")
 
-	if _, ok := cfg.TrustedDevices["raw-key-token"]; ok {
-		t.Fatal("raw key token remained in trusted devices")
+	if _, ok := cfg.TrustedDevices[rawHash]; ok {
+		t.Fatal("raw key token was hashed during load")
 	}
-	if _, ok := cfg.TrustedDevices["key-with-token"]; ok {
-		t.Fatal("plaintext token key remained in trusted devices")
-	}
-	if dev, ok := cfg.TrustedDevices[rawHash]; !ok || dev.TokenHash != rawHash || dev.Token != "" || dev.DeviceName != "Raw Key PC" {
-		t.Fatalf("raw-key migration result = %#v", dev)
-	}
-	if dev, ok := cfg.TrustedDevices[plainHash]; !ok || dev.TokenHash != plainHash || dev.Token != "" || dev.DeviceName != "Token Field PC" {
-		t.Fatalf("token-field migration result = %#v", dev)
+	if _, ok := cfg.TrustedDevices[plainHash]; ok {
+		t.Fatal("plaintext token field was hashed during load")
 	}
 
 	onDisk, err := os.ReadFile(configPath)
 	if err != nil {
-		t.Fatalf("failed to read migrated config: %v", err)
+		t.Fatalf("failed to read legacy config: %v", err)
 	}
 	text := string(onDisk)
-	for _, secret := range []string{"raw-key-token", "plain-token-value"} {
-		if strings.Contains(text, secret) {
-			t.Fatalf("migrated config still contains plaintext token %q", secret)
-		}
-	}
-	if !strings.Contains(text, rawHash) || !strings.Contains(text, plainHash) {
-		t.Fatal("migrated config does not contain hashed token keys")
-	}
-
-	reloaded, err := NewManager(configDir)
-	if err != nil {
-		t.Fatalf("NewManager() after migration failed: %v", err)
-	}
-	if got := reloaded.GetConfig().TrustedDevices; len(got) != 2 {
-		t.Fatalf("len(TrustedDevices) after migration = %d, want 2", len(got))
+	if strings.Contains(text, rawHash) || strings.Contains(text, plainHash) {
+		t.Fatal("legacy config was migrated to hashed token keys")
 	}
 }
 

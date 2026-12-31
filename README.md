@@ -40,7 +40,7 @@ The project is structured as a monorepo containing:
 3. **`cli/` — Linux CLI & D-Bus Daemon (Go)**
    - Background D-Bus service (`org.apsu.Daemon`) for system and desktop integration.
    - Automatic mDNS discovery (`apsu scan`).
-   - Simple, portable token and device pairing storage in client configuration JSON (`~/.config/apsu/client_config.json`) with automatic migration from older configurations.
+   - Simple, portable token and device pairing storage in client configuration JSON (`~/.config/apsu/client_config.json`).
    - Direct mounting via GVfs (`gio mount`).
 
 4. **`gnome-extension/` — GNOME Shell Extension (GNOME 45–48)**

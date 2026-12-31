@@ -133,10 +133,11 @@ func TestLinuxMounterUnmount(t *testing.T) {
 				t.Fatalf("Unmount() did not try the Apsu URI: %q", logText)
 			}
 			if tt.name == "not mounted repeatedly" {
-				for _, legacy := range []string{"dav://qsync@192.168.1.5:8484/", "dav://192.168.1.5:8484/"} {
-					if !strings.Contains(logText, legacy) {
-						t.Fatalf("Unmount() did not try legacy URI %q: %q", legacy, logText)
-					}
+				if !strings.Contains(logText, "dav://192.168.1.5:8484/") {
+					t.Fatalf("Unmount() did not try the generic URI: %q", logText)
+				}
+				if strings.Contains(logText, "dav://qsync@") {
+					t.Fatalf("Unmount() still tries the removed qSync URI: %q", logText)
 				}
 			}
 		})

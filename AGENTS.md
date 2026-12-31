@@ -55,6 +55,11 @@ Rules:
   Android writes `folders`, `server_name`, and `trusted_devices` to its config JSON;
   the Go engine persists server configuration under the app config directory. Do not
   silently drop existing fields when adding new ones.
+- **No legacy qSync configuration support.** Only current Apsu configuration
+  formats are supported: `~/.config/apsu/client_config.json`, Android
+  `apsu_config.json`, and SHA-256 token hashes. Do not add migrations from
+  `~/.config/qsync`, `qsync_config.json`, plaintext `token` fields, or legacy qsync
+  mount URIs.
 - Shared security safeguards are mandatory:
   - WebDAV access is restricted to configured shared folders; all path resolution
     must stay inside the resolved shared-folder root (including symlink-safe checks).
