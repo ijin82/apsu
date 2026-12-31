@@ -84,5 +84,8 @@ dependencies {
     // Material icons core (minimal base set of icons)
     implementation("androidx.compose.material:material-icons-core")
 
+    testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
+
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

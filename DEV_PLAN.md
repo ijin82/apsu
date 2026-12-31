@@ -50,13 +50,13 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–3 and 13:
+Updated after Iterations 1–4 and 13:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
 | `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 87.4%; auth 94.4%, server 87.8%, storage 93.1%, discovery 95.8%, cmd/server 33.3% |
 | `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 70.0%; client 89.1%, dbus 39.9%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 87.5%, cmd/apsu 21.1% |
-| `android/` | Gradle/Kotlin + Compose; `assembleDebug` | None (no `src/test` or `src/androidTest` sources; no unit-test dependencies declared) | 0% automated |
+| `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug` | `ApsuConfigCodecTest`, `FolderPolicyTest` (15 JVM tests) | coverage not measured yet (JaCoCo planned) |
 | `gnome-extension/` | GJS; `package_gnome_extension.sh` | None | 0% automated |
 | `scripts/` | Bash | None | 0% automated |
 
@@ -64,8 +64,8 @@ Known gaps:
 
 - All Go packages now have automated tests; Go `main`/signal handling and live
   D-Bus/systemd/GVfs/network scenarios are verified manually.
-- Android config parsing/serialization and folder-validation logic is embedded in
-  `MainActivity` composable code, which makes unit testing difficult.
+- Android UI, SAF, foreground-service lifecycle, and JNI remain manual; pure config
+  and folder-policy logic is now covered by JVM unit tests.
 - GNOME extension logic is monolithic in `extension.js`; pure helpers are not
   separated from GNOME Shell-specific code.
 - There is no single documented test command or CI quality gate covering all
@@ -103,7 +103,7 @@ Initial targets (to be revisited after Iterations 2–5 establish the real basel
 |---|---|---|---|
 | `core/` | `go test -cover` | total 87.4%; auth 94.4%, server 87.8%, storage 93.1%, discovery 95.8%, cmd/server 33.3% | overall ≥70%; auth ≥90%; server ≥80%; storage ≥80%; discovery/cmd logic covered |
 | `cli/` | `go test -cover` | total 70.0%; client 89.1%, dbus 39.9%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 87.5%, cmd/apsu 21.1% | overall ≥60%; sync ≥80%; keyring ≥75%; client/mount ≥60%; dbus/discovery/cmd >0% |
-| `android/` | JUnit + JaCoCo (to be added) | 0% (no unit tests) | pure Kotlin logic ≥70%; UI/device flows manual |
+| `android/` | JUnit (JaCoCo added in Iteration 12) | 15 JVM tests; coverage not measured yet | pure Kotlin logic ≥70%; UI/device flows manual |
 | `gnome-extension/` | Node test runner coverage (to be added) | 0% (no tests) | extracted helper modules ≥70%; Shell UI manual |
 | `scripts/` | shellcheck + script tests (to be added) | 0% | critical argument/path-safety logic tested; destructive paths dry-run |
 
@@ -148,7 +148,7 @@ Coordination notes:
 - [x] **Iteration 1** — English-only source audit and cleanup (manual verification pending).
 - [x] **Iteration 2** — Core (`core/`) automated test coverage (manual verification pending).
 - [x] **Iteration 3** — CLI/daemon (`cli/`) automated test coverage (manual verification pending).
-- [ ] **Iteration 4** — Android unit-test foundation and pure-logic extraction.
+- [x] **Iteration 4** — Android unit-test foundation and pure-logic extraction (manual verification pending).
 - [ ] **Iteration 5** — GNOME extension testability.
 - [ ] **Iteration 6** — Unified test runner and CI quality gate.
 - [ ] **Iteration 7** — Cross-component manual verification pass (device + GNOME 45–48).
@@ -301,26 +301,31 @@ changing user-facing localization content.
 
 ---
 
-## Iteration 4 — Android Unit-Test Foundation (Planned)
+## Iteration 4 — Android Unit-Test Foundation (Implemented; manual verification pending)
 
 **Goal:** Make Android logic testable on the JVM and establish a unit-test suite.
 
 **Changes:**
 
-- [ ] Add JUnit test dependencies and `android/app/src/test/` sources.
-- [ ] Extract config JSON parsing/serialization (`readConfig`, `saveFoldersToConfig`,
-  `saveDeviceNameToConfig`, trusted-device parsing) into pure Kotlin classes,
-  preserving the wire format.
-- [ ] Extract folder validation and sync-target rules (including the root-storage
-  guard) into pure functions and test them.
-- [ ] Add tests for current config parsing: missing optional fields and malformed
-  JSON, with `token_hash` as the only trusted-token representation.
-- [ ] Add manual UI/SAF/foreground-service/JNI checks to `MANUAL_TESTS.md` where
-  Compose/device behavior cannot be unit-tested.
+- [x] Add JUnit test dependencies (`junit` and a real `org.json` implementation for
+  JVM tests) and `android/app/src/test/` sources.
+- [x] Extract config JSON parsing/serialization into `ApsuConfig.kt`
+  (`ApsuConfigCodec` + data classes), preserving the current wire format and
+  unknown JSON fields on updates. MainActivity now uses the codec for read/save/
+  rename/revoke flows.
+- [x] Extract folder path/name validation and the root-storage guard into
+  `FolderPolicy.kt`; MainActivity uses it for SAF document IDs, path-derived names,
+  sync-target validation, and name resolution.
+- [x] Add 15 JVM tests covering current config parsing, missing optional fields,
+  malformed JSON, legacy plaintext-token field being ignored, unknown-field
+  preservation, folder updates/renames/removal, SAF document IDs, root-storage
+  protection, and name fallbacks.
+- [x] Add manual UI/SAF/foreground-service/JNI checks to `MANUAL_TESTS.md`.
 
 **Verification:**
 
-- [ ] `cd android && ./gradlew testDebugUnitTest assembleDebug` passes.
+- [x] `cd android && ./gradlew testDebugUnitTest assembleDebug` passes; 15 tests,
+  0 failures.
 - [ ] Manual smoke test on a physical device: add/remove folder, revoke device,
   start/stop server, restart app and verify persisted config.
 

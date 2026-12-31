@@ -36,8 +36,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -277,9 +275,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-data class SharedFolder(val id: String, val name: String, val path: String, val isSync: Boolean = false)
-data class TrustedDeviceItem(val token: String, val deviceName: String, val createdAt: String = "", val lastUsed: String = "")
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ApsuMainScreen(
@@ -334,43 +329,15 @@ fun ApsuMainScreen(
     fun readConfig() {
         try {
             if (configFile.exists()) {
-                val json = JSONObject(configFile.readText())
-                val name = json.optString("server_name", Build.MODEL)
-                if (name.isNotBlank()) {
-                    deviceName = name
-                }
-                val fArray = json.optJSONArray("folders") ?: JSONArray()
-                val list = mutableListOf<SharedFolder>()
-                for (i in 0 until fArray.length()) {
-                    val item = fArray.getJSONObject(i)
-                    list.add(
-                        SharedFolder(
-                            id = item.optString("id", i.toString()),
-                            name = item.optString("name", context.getString(R.string.folders_unknown_name)),
-                            path = item.optString("path", ""),
-                            isSync = item.optBoolean("is_sync", false)
-                        )
-                    )
-                }
-                folders = list
-
-                val devsObj = json.optJSONObject("trusted_devices")
-                val dList = mutableListOf<TrustedDeviceItem>()
-                if (devsObj != null) {
-                    val keys = devsObj.keys()
-                    while (keys.hasNext()) {
-                        val key = keys.next()
-                        val dev = devsObj.optJSONObject(key)
-                        if (dev != null) {
-                            val token = dev.optString("token_hash", key)
-                            val dName = dev.optString("device_name", context.getString(R.string.paired_devices_unknown_name))
-                            val createdAt = dev.optString("created_at", "")
-                            val lastUsed = dev.optString("last_used", "")
-                            dList.add(TrustedDeviceItem(token, dName, createdAt, lastUsed))
-                        }
-                    }
-                }
-                trustedDevices = dList
+                val config = ApsuConfigCodec.parse(
+                    jsonText = configFile.readText(),
+                    defaultServerName = Build.MODEL,
+                    defaultFolderName = context.getString(R.string.folders_unknown_name),
+                    defaultDeviceName = context.getString(R.string.paired_devices_unknown_name)
+                ) ?: return
+                config.serverName?.let { deviceName = it }
+                folders = config.folders
+                trustedDevices = config.trustedDevices
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -385,12 +352,9 @@ fun ApsuMainScreen(
             } catch (ignored: Exception) {}
 
             if (configFile.exists()) {
-                val json = JSONObject(configFile.readText())
-                val devs = json.optJSONObject("trusted_devices")
-                if (devs != null) {
-                    devs.remove(item.token)
-                    json.put("trusted_devices", devs)
-                    configFile.writeText(json.toString(2))
+                val updated = ApsuConfigCodec.removeTrustedDevice(configFile.readText(), item.token)
+                if (updated != null) {
+                    configFile.writeText(updated)
                 }
             }
             trustedDevices = trustedDevices.filter { it.token != item.token }
@@ -402,20 +366,12 @@ fun ApsuMainScreen(
     // Helper to save folders directly to config file
     fun saveFoldersToConfig(newList: List<SharedFolder>) {
         try {
-            val json = if (configFile.exists()) JSONObject(configFile.readText()) else JSONObject()
-            val fArray = JSONArray()
-            for (f in newList) {
-                val item = JSONObject().apply {
-                    put("id", f.id)
-                    put("name", f.name)
-                    put("path", f.path)
-                    put("is_sync", f.isSync)
-                }
-                fArray.put(item)
-            }
-            json.put("folders", fArray)
-            json.put("server_name", deviceName)
-            configFile.writeText(json.toString(2))
+            val updated = ApsuConfigCodec.updateFolders(
+                jsonText = if (configFile.exists()) configFile.readText() else null,
+                folders = newList,
+                serverName = deviceName
+            )
+            configFile.writeText(updated)
             folders = newList
         } catch (e: Exception) {
             e.printStackTrace()
@@ -425,9 +381,11 @@ fun ApsuMainScreen(
     // Helper to save device name
     fun saveDeviceNameToConfig(newName: String) {
         try {
-            val json = if (configFile.exists()) JSONObject(configFile.readText()) else JSONObject()
-            json.put("server_name", newName)
-            configFile.writeText(json.toString(2))
+            val updated = ApsuConfigCodec.updateDeviceName(
+                jsonText = if (configFile.exists()) configFile.readText() else null,
+                name = newName
+            )
+            configFile.writeText(updated)
             deviceName = newName
         } catch (e: Exception) {
             e.printStackTrace()
@@ -446,20 +404,13 @@ fun ApsuMainScreen(
         if (uri != null) {
             // Convert tree URI to filesystem path
             val docId = DocumentsContract.getTreeDocumentId(uri)
-            val parts = docId.split(":")
-            val path = if (parts.size > 1) {
-                if (parts[0].equals("primary", ignoreCase = true)) {
-                    "/storage/emulated/0/" + parts[1]
-                } else {
-                    "/storage/" + parts[0] + "/" + parts[1]
-                }
-            } else {
-                "/storage/emulated/0"
-            }
+            val path = FolderPolicy.pathFromDocumentId(docId)
             newFolderPath = path
-            val base = File(path).name
             if (newFolderName.isBlank()) {
-                newFolderName = if (base.isEmpty() || base == "0") context.getString(R.string.folders_default_name) else base
+                newFolderName = FolderPolicy.defaultNameForPath(
+                    path,
+                    context.getString(R.string.folders_default_name)
+                )
             }
             showAddDialog = true
         }
@@ -977,14 +928,15 @@ fun ApsuMainScreen(
                 Button(
                     onClick = {
                         val trimmedPath = newFolderPath.trim().trimEnd('/')
-                        if (newFolderIsSync && (trimmedPath == "/storage/emulated/0" || trimmedPath == "/storage/emulated" || trimmedPath == "/storage")) {
+                        if (newFolderIsSync && FolderPolicy.isRootStoragePath(trimmedPath)) {
                             Toast.makeText(context, context.getString(R.string.dialog_root_storage_error), Toast.LENGTH_LONG).show()
                             return@Button
                         }
-                        val name = newFolderName.trim().ifEmpty {
-                            val fName = File(newFolderPath).name
-                            if (fName.isEmpty() || fName == "0") context.getString(R.string.folders_default_name) else fName
-                        }
+                        val name = FolderPolicy.resolveName(
+                            newFolderName,
+                            newFolderPath,
+                            context.getString(R.string.folders_default_name)
+                        )
                         val id = System.currentTimeMillis().toString()
                         val newFolder = SharedFolder(id = id, name = name, path = newFolderPath, isSync = newFolderIsSync)
                         val updated = folders + newFolder

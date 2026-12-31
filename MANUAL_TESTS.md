@@ -75,6 +75,19 @@
 - [ ] System/Light/Dark theme selection applies correctly and persists.
 - [ ] Long folder names/paths and long device names do not break the layout.
 
+### Iteration 4 — Android Coverage Manual-Only Checks
+- [ ] Add a folder through SAF after the path/name extraction: the path is converted
+  correctly, the name is prefilled from the folder (or falls back to `Storage`), and
+  the folder persists after an app restart.
+- [ ] Attempt to add the storage root as a **sync target**: the error toast appears
+  and no folder is added.
+- [ ] Change the device name, restart the app, and verify it persists while existing
+  folders and trusted devices are preserved.
+- [ ] Revoke a trusted device and verify it disappears from the app and config while
+  its token no longer grants WebDAV access.
+- [ ] Start/stop the server and verify JNI and the foreground service still behave
+  after moving config/folder logic into pure Kotlin classes.
+
 ---
 
 ## 2. Core Engine and JNI on Android
