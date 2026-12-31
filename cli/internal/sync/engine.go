@@ -26,12 +26,63 @@ type SyncStats struct {
 type SyncEngine struct {
 	logger            *SyncLogger
 	AllowMassDeletion bool
+	ReportProgress    bool
 }
 
 func NewSyncEngine(logger *SyncLogger) *SyncEngine {
 	return &SyncEngine{
 		logger: logger,
 	}
+}
+
+func NewSyncEngineWithProgress(logger *SyncLogger) *SyncEngine {
+	engine := NewSyncEngine(logger)
+	engine.ReportProgress = true
+	return engine
+}
+
+type SyncProgressFunc func(item string, stats SyncStats, force bool)
+
+type syncProgressReporter struct {
+	ip        string
+	port      int
+	token     string
+	sessionID string
+	lastSent  time.Time
+}
+
+func (p *syncProgressReporter) update(folder, item string, total SyncStats, force bool) {
+	if !force && time.Since(p.lastSent) < 500*time.Millisecond {
+		return
+	}
+	update := client.SyncSessionUpdate{
+		SessionID:   p.sessionID,
+		Folder:      &folder,
+		CurrentItem: &item,
+		Created:     &total.CreatedCount,
+		Updated:     &total.UpdatedCount,
+		Deleted:     &total.DeletedCount,
+		Skipped:     &total.SkippedCount,
+		Errors:      &total.ErrorCount,
+	}
+	if err := client.UpdateSyncSession(p.ip, p.port, p.token, update); err == nil {
+		p.lastSent = time.Now()
+	}
+}
+
+func (p *syncProgressReporter) finish(status, summary, errMsg string, total SyncStats) {
+	update := client.SyncSessionUpdate{
+		SessionID: p.sessionID,
+		Status:    &status,
+		Summary:   &summary,
+		Error:     &errMsg,
+		Created:   &total.CreatedCount,
+		Updated:   &total.UpdatedCount,
+		Deleted:   &total.DeletedCount,
+		Skipped:   &total.SkippedCount,
+		Errors:    &total.ErrorCount,
+	}
+	_ = client.FinishSyncSession(p.ip, p.port, p.token, update)
 }
 
 // IsProtectedPath checks whether a directory is a system root or sensitive user folder.
@@ -73,6 +124,12 @@ func IsProtectedPath(path string) (bool, string) {
 func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (SyncStats, string, error) {
 	startTime := time.Now()
 	var totalStats SyncStats
+	sessionID := fmt.Sprintf("sync-%d-%d", startTime.UnixNano(), os.Getpid())
+	var reporter *syncProgressReporter
+	if e.ReportProgress {
+		reporter = &syncProgressReporter{ip: ip, port: port, token: token, sessionID: sessionID}
+		_ = client.StartSyncSession(ip, port, token, sessionID, deviceName)
+	}
 
 	if e.logger != nil {
 		e.logger.StartSession(deviceName)
@@ -82,6 +139,9 @@ func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (
 	if err != nil {
 		if e.logger != nil {
 			_ = e.logger.EndSession("FAILED", fmt.Sprintf("Failed to fetch device info: %v", err))
+		}
+		if reporter != nil {
+			reporter.finish("failed", "", fmt.Sprintf("failed to fetch device info: %v", err), totalStats)
 		}
 		return totalStats, "", fmt.Errorf("failed to fetch device info from %s:%d: %w", ip, port, err)
 	}
@@ -101,6 +161,9 @@ func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (
 		if e.logger != nil {
 			_ = e.logger.EndSession("SKIPPED", msg)
 		}
+		if reporter != nil {
+			reporter.finish("skipped", msg, "", totalStats)
+		}
 		return totalStats, msg, nil
 	}
 
@@ -109,6 +172,7 @@ func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (
 	mappings := keyring.GetSyncMappings(deviceName)
 
 	var summaries []string
+	hadError := false
 
 	for _, rf := range syncFolders {
 		localPath := mappings[rf.Name]
@@ -145,19 +209,40 @@ func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (
 			continue
 		}
 
-		stats, folderErr := e.syncSingleFolder(deviceName, ip, port, info.TLSPort, info.CertFingerprint, token, rf.Name, resolvedLocal, cleanLocal)
+		baseStats := totalStats
+		var progress SyncProgressFunc
+		if reporter != nil {
+			progress = func(item string, folderStats SyncStats, force bool) {
+				combined := baseStats
+				combined.CreatedCount += folderStats.CreatedCount
+				combined.UpdatedCount += folderStats.UpdatedCount
+				combined.DeletedCount += folderStats.DeletedCount
+				combined.SkippedCount += folderStats.SkippedCount
+				combined.ErrorCount += folderStats.ErrorCount
+				reporter.update(rf.Name, item, combined, force)
+			}
+			progress("", SyncStats{}, true)
+		}
+		stats, folderErr := e.syncSingleFolder(deviceName, ip, port, info.TLSPort, info.CertFingerprint, token, rf.Name, resolvedLocal, cleanLocal, progress)
 		totalStats.CreatedCount += stats.CreatedCount
 		totalStats.UpdatedCount += stats.UpdatedCount
 		totalStats.DeletedCount += stats.DeletedCount
 		totalStats.ErrorCount += stats.ErrorCount
 
 		if folderErr != nil {
+			hadError = true
 			summaries = append(summaries, fmt.Sprintf("%s (Error: %v)", rf.Name, folderErr))
+			if progress != nil {
+				progress("", stats, true)
+			}
 			if !client.Ping(ip, port) {
 				break
 			}
 		} else {
 			summaries = append(summaries, fmt.Sprintf("%s (+%d ~%d -%d)", rf.Name, stats.CreatedCount, stats.UpdatedCount, stats.DeletedCount))
+			if progress != nil {
+				progress("", stats, true)
+			}
 		}
 	}
 
@@ -176,6 +261,13 @@ func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (
 
 	if e.logger != nil {
 		_ = e.logger.EndSession(status, summaryMsg)
+	}
+	if reporter != nil {
+		sessionStatus := "completed"
+		if totalStats.ErrorCount > 0 || hadError {
+			sessionStatus = "warning"
+		}
+		reporter.finish(sessionStatus, summaryMsg, "", totalStats)
 	}
 
 	return totalStats, summaryMsg, nil
@@ -306,7 +398,7 @@ func scanLocalTree(root string, logger *SyncLogger, remoteFolder string) (map[st
 	return localFiles, localDirs, nil
 }
 
-func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, certFP, token string, remoteFolder, localRoot, displayRoot string) (SyncStats, error) {
+func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, certFP, token string, remoteFolder, localRoot, displayRoot string, progress SyncProgressFunc) (SyncStats, error) {
 	var stats SyncStats
 
 	if e.logger != nil {
@@ -315,6 +407,9 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 			source = fmt.Sprintf("%s (resolved: %s)", displayRoot, localRoot)
 		}
 		e.logger.LogInfo(remoteFolder, fmt.Sprintf("Source: %s -> Target: %s", source, remoteFolder))
+	}
+	if progress != nil {
+		progress("", stats, true)
 	}
 
 	// 1. Scan local tree
@@ -367,6 +462,9 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 					e.logger.Log(remoteFolder, "CREATE DIR", d, "")
 				}
 			}
+			if progress != nil {
+				progress(d, stats, false)
+			}
 		}
 	}
 
@@ -393,6 +491,9 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 				if e.logger != nil {
 					e.logger.Log(remoteFolder, opType+" ERROR", rel, err.Error())
 				}
+				if progress != nil {
+					progress(rel, stats, false)
+				}
 				// If device became unreachable (connection refused, timeout, network error), abort immediately
 				if !client.Ping(ip, port) {
 					if e.logger != nil {
@@ -408,6 +509,9 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 				}
 				if e.logger != nil {
 					e.logger.Log(remoteFolder, opType, rel, fmt.Sprintf("%d bytes", localFi.Size()))
+				}
+				if progress != nil {
+					progress(rel, stats, false)
 				}
 			}
 		}
@@ -457,6 +561,9 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 					e.logger.Log(remoteFolder, "DELETE FILE", rel, "")
 				}
 			}
+			if progress != nil {
+				progress(rel, stats, false)
+			}
 		}
 	}
 
@@ -482,8 +589,14 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 					e.logger.Log(remoteFolder, "DELETE DIR", d, "")
 				}
 			}
+			if progress != nil {
+				progress(d, stats, false)
+			}
 		}
 	}
 
+	if progress != nil {
+		progress("", stats, true)
+	}
 	return stats, nil
 }

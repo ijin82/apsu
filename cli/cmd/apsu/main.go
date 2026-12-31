@@ -495,7 +495,7 @@ var syncCmd = &cobra.Command{
 		}
 
 		logger, _ := apsusync.NewSyncLogger("")
-		engine := apsusync.NewSyncEngine(logger)
+		engine := apsusync.NewSyncEngineWithProgress(logger)
 
 		fmt.Printf("🔄 Synchronizing folders for '%s' (%s:%d)...\n", targetName, targetIP, targetPort)
 		stats, summary, err := engine.SyncDevice(targetName, targetIP, targetPort, token)

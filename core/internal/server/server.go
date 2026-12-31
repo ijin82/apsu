@@ -32,6 +32,8 @@ type Server struct {
 	activityMu         sync.Mutex
 	lastClientActivity time.Time
 
+	syncSessions *syncSessionStore
+
 	rateMu     sync.Mutex
 	failedAuth map[string][]time.Time
 	failedPair map[string][]time.Time
@@ -65,10 +67,11 @@ type PairResponse struct {
 
 func NewServer(store *storage.Manager, pairingMgr *auth.PairingManager) *Server {
 	return &Server{
-		store:      store,
-		pairingMgr: pairingMgr,
-		failedAuth: make(map[string][]time.Time),
-		failedPair: make(map[string][]time.Time),
+		store:        store,
+		pairingMgr:   pairingMgr,
+		syncSessions: newSyncSessionStore(),
+		failedAuth:   make(map[string][]time.Time),
+		failedPair:   make(map[string][]time.Time),
 	}
 }
 
@@ -126,6 +129,14 @@ func (s *Server) Start() error {
 	mux.HandleFunc("/api/info", s.handleInfo)
 	mux.HandleFunc("/api/auth/verify", s.handleAuthVerify)
 	mux.HandleFunc("/api/heartbeat", s.handleHeartbeat)
+	mux.HandleFunc("/api/sync/session/start", s.handleSyncSessionStart)
+	mux.HandleFunc("/api/sync/session/update", func(w http.ResponseWriter, r *http.Request) {
+		s.handleSyncSessionUpdate(w, r, false)
+	})
+	mux.HandleFunc("/api/sync/session/finish", func(w http.ResponseWriter, r *http.Request) {
+		s.handleSyncSessionUpdate(w, r, true)
+	})
+	mux.HandleFunc("/api/sync/session/current", s.handleSyncSessionCurrent)
 	mux.HandleFunc("/api/pair", s.handlePair)
 	mux.HandleFunc("/api/folders", s.handleFoldersAPI)
 

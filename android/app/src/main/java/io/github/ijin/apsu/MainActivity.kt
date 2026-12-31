@@ -296,6 +296,7 @@ fun ApsuMainScreen(
     var currentIp by remember { mutableStateOf(getWifiIp()) }
     var clientConnected by remember { mutableStateOf(false) }
     var lastClientActivity by remember { mutableStateOf("") }
+    var syncSession by remember { mutableStateOf<ApsuSyncSession?>(null) }
     var hasFullStoragePermission by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -445,6 +446,13 @@ fun ApsuMainScreen(
                 clientConnected = false
                 lastClientActivity = ""
             }
+            syncSession = ApsuSyncSession.parse(
+                try {
+                    ApsuBridge.getSyncSessionJSON()
+                } catch (e: Exception) {
+                    null
+                }
+            )
             readConfig()
             delay(2000)
         }
@@ -681,6 +689,81 @@ fun ApsuMainScreen(
                                         Text(stringResource(R.string.btn_dismiss))
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            syncSession?.let { session ->
+                item {
+                    val titleRes = when (session.status) {
+                        "active" -> R.string.sync_progress_title
+                        "completed" -> R.string.sync_completed_title
+                        "warning" -> R.string.sync_warning_title
+                        "failed" -> R.string.sync_failed_title
+                        "interrupted" -> R.string.sync_interrupted_title
+                        "skipped" -> R.string.sync_skipped_title
+                        else -> R.string.sync_progress_title
+                    }
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (session.status in listOf("failed", "interrupted", "warning")) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            }
+                        ),
+                        elevation = CardDefaults.cardElevation(2.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = stringResource(titleRes),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (session.folder.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = stringResource(R.string.sync_progress_folder, session.folder),
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (session.currentItem.isNotBlank()) {
+                                Text(
+                                    text = stringResource(R.string.sync_progress_item, session.currentItem),
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(
+                                    R.string.sync_progress_counts,
+                                    session.created,
+                                    session.updated,
+                                    session.deleted
+                                ),
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (session.error.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = stringResource(R.string.sync_progress_error, session.error),
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            } else if (session.summary.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = session.summary,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }

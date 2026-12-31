@@ -24,6 +24,16 @@
     <string name="server_desktop_connected">Desktop connected</string>
     <string name="server_desktop_waiting">Waiting for desktop connection</string>
     <string name="server_last_client_activity">Last desktop activity: %1$s</string>
+    <string name="sync_progress_title">Sync in progress</string>
+    <string name="sync_completed_title">Sync completed</string>
+    <string name="sync_warning_title">Sync completed with warnings</string>
+    <string name="sync_failed_title">Sync failed</string>
+    <string name="sync_interrupted_title">Sync interrupted</string>
+    <string name="sync_skipped_title">Sync skipped</string>
+    <string name="sync_progress_folder">Folder: %1$s</string>
+    <string name="sync_progress_item">Current item: %1$s</string>
+    <string name="sync_progress_counts">Created: %1$d · Updated: %2$d · Deleted: %3$d</string>
+    <string name="sync_progress_error">Error: %1$s</string>
     <string name="pairing_pin_title">Pairing PIN Code</string>
     <string name="btn_dismiss">Dismiss</string>
 
@@ -69,6 +79,11 @@
     <string name="notification_channel_desc">Keeps Apsu file server active in background</string>
     <string name="notification_title">Apsu is Running</string>
     <string name="notification_text">Local Wi-Fi file sharing is active</string>
+    <string name="notification_sync_progress">Sync in progress: %1$s</string>
+    <string name="notification_sync_done">Sync: %1$d created, %2$d updated, %3$d deleted</string>
+    <string name="notification_sync_warning">Sync completed with warnings: %1$s</string>
+    <string name="notification_sync_failed">Sync failed: %1$s</string>
+    <string name="notification_sync_interrupted">Sync interrupted</string>
 
     <!-- Paired Devices -->
     <string name="paired_devices_title">Paired Computers</string>

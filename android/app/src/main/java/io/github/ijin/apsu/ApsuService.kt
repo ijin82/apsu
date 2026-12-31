@@ -66,6 +66,7 @@ class ApsuService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                stopSyncStatusUpdates()
                 stopKeepAlive()
                 releaseLocks()
                 ApsuBridge.stopServer()
@@ -173,6 +174,7 @@ class ApsuService : Service() {
     }
 
     private var keepAliveJob: kotlinx.coroutines.Job? = null
+    private var syncStatusJob: kotlinx.coroutines.Job? = null
     private val serviceScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
 
     private fun startKeepAlive() {
@@ -205,6 +207,7 @@ class ApsuService : Service() {
             android.util.Log.i("ApsuNative", "startServer returned: $success")
             if (success) {
                 startKeepAlive()
+                startSyncStatusUpdates()
             }
         } catch (e: Exception) {
             android.util.Log.e("ApsuNative", "Failed to start server", e)
@@ -213,6 +216,7 @@ class ApsuService : Service() {
 
     override fun onDestroy() {
         unregisterNetworkCallback()
+        stopSyncStatusUpdates()
         stopKeepAlive()
         releaseLocks()
         ApsuBridge.stopServer()
@@ -252,7 +256,59 @@ class ApsuService : Service() {
         }
     }
 
-    private fun buildNotification(): Notification {
+    private fun startSyncStatusUpdates() {
+        syncStatusJob?.cancel()
+        syncStatusJob = serviceScope.launch {
+            while (isActive) {
+                updateSyncNotification()
+                delay(2000L)
+            }
+        }
+    }
+
+    private fun stopSyncStatusUpdates() {
+        syncStatusJob?.cancel()
+        syncStatusJob = null
+    }
+
+    private fun updateSyncNotification() {
+        val session = try {
+            ApsuSyncSession.parse(ApsuBridge.getSyncSessionJSON())
+        } catch (e: Exception) {
+            null
+        }
+        val locCtx = getLocalizedContext()
+        val text = when {
+            session == null -> locCtx.getString(R.string.notification_text)
+            session.isActive -> {
+                val target = session.folder.ifBlank { session.currentItem }
+                if (target.isBlank()) {
+                    locCtx.getString(R.string.sync_progress_title)
+                } else {
+                    locCtx.getString(R.string.notification_sync_progress, target)
+                }
+            }
+            session.status == "completed" -> locCtx.getString(
+                R.string.notification_sync_done,
+                session.created,
+                session.updated,
+                session.deleted
+            )
+            session.status == "warning" -> locCtx.getString(
+                R.string.notification_sync_warning,
+                session.summary.ifBlank { session.error }
+            )
+            session.status == "failed" -> locCtx.getString(
+                R.string.notification_sync_failed,
+                session.error.ifBlank { session.summary }
+            )
+            session.status == "interrupted" -> locCtx.getString(R.string.notification_sync_interrupted)
+            else -> locCtx.getString(R.string.notification_text)
+        }
+        getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification(text))
+    }
+
+    private fun buildNotification(contentText: String? = null): Notification {
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -270,7 +326,7 @@ class ApsuService : Service() {
         val locCtx = getLocalizedContext()
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(locCtx.getString(R.string.notification_title))
-            .setContentText(locCtx.getString(R.string.notification_text))
+            .setContentText(contentText ?: locCtx.getString(R.string.notification_text))
             .setSmallIcon(R.drawable.ic_folder)
             .setContentIntent(pendingIntent)
             .setOngoing(true)

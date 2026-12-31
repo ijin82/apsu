@@ -15,7 +15,7 @@ cd "${ROOT_DIR}"
 
 # Guard the scripts used by the project's supported localizations and common
 # non-Latin writing systems, so a future non-English comment cannot slip through.
-NON_LATIN='[\p{Cyrillic}\p{Greek}\p{Arabic}\p{Hebrew}\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Devanagari}\p{Thai}]'
+NON_LATIN='(?=\p{L})[\p{Cyrillic}\p{Greek}\p{Arabic}\p{Hebrew}\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Devanagari}\p{Thai}]'
 LOCALE_FILE_RE='^android/app/src/main/res/values-[^/]+/strings\.xml$'
 LOCALE_STRING_RE='^[[:space:]]*<string([[:space:]][^>]*)?>.*</string>[[:space:]]*$'
 

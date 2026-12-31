@@ -296,6 +296,66 @@ func SendHeartbeat(ip string, port int, token string) (time.Time, error) {
 	return lastActivity, nil
 }
 
+type SyncSessionUpdate struct {
+	SessionID   string  `json:"session_id"`
+	Status      *string `json:"status,omitempty"`
+	Folder      *string `json:"folder,omitempty"`
+	CurrentItem *string `json:"current_item,omitempty"`
+	Created     *int    `json:"created,omitempty"`
+	Updated     *int    `json:"updated,omitempty"`
+	Deleted     *int    `json:"deleted,omitempty"`
+	Skipped     *int    `json:"skipped,omitempty"`
+	Errors      *int    `json:"errors,omitempty"`
+	Summary     *string `json:"summary,omitempty"`
+	Error       *string `json:"error,omitempty"`
+}
+
+func postSyncSession(ip string, port int, token, endpoint string, payload interface{}) error {
+	if ip == "" || token == "" {
+		return fmt.Errorf("sync session request requires an IP address and token")
+	}
+	if port <= 0 {
+		port = 8484
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	url := fmt.Sprintf("http://%s:%d%s", ip, port, endpoint)
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+
+	httpClient := &http.Client{Timeout: 5000 * time.Millisecond}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("sync session request %s failed with status %d", endpoint, resp.StatusCode)
+	}
+	return nil
+}
+
+func StartSyncSession(ip string, port int, token, sessionID, deviceName string) error {
+	return postSyncSession(ip, port, token, "/api/sync/session/start", map[string]string{
+		"session_id":  sessionID,
+		"device_name": deviceName,
+	})
+}
+
+func UpdateSyncSession(ip string, port int, token string, update SyncSessionUpdate) error {
+	return postSyncSession(ip, port, token, "/api/sync/session/update", update)
+}
+
+func FinishSyncSession(ip string, port int, token string, update SyncSessionUpdate) error {
+	return postSyncSession(ip, port, token, "/api/sync/session/finish", update)
+}
+
 type RemoteFileInfo struct {
 	RelPath string
 	IsDir   bool

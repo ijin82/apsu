@@ -54,7 +54,7 @@ type DaemonService struct {
 
 func NewDaemonService(conn *godbus.Conn) *DaemonService {
 	logger, _ := apsusync.NewSyncLogger("")
-	engine := apsusync.NewSyncEngine(logger)
+	engine := apsusync.NewSyncEngineWithProgress(logger)
 	return &DaemonService{
 		conn:            conn,
 		mounter:         mount.GetMounter(),

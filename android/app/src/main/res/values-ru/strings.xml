@@ -24,6 +24,16 @@
     <string name="server_desktop_connected">ПК подключён</string>
     <string name="server_desktop_waiting">Ожидание подключения ПК</string>
     <string name="server_last_client_activity">Последняя активность ПК: %1$s</string>
+    <string name="sync_progress_title">Идёт синхронизация</string>
+    <string name="sync_completed_title">Синхронизация завершена</string>
+    <string name="sync_warning_title">Синхронизация завершена с ошибками</string>
+    <string name="sync_failed_title">Ошибка синхронизации</string>
+    <string name="sync_interrupted_title">Синхронизация прервана</string>
+    <string name="sync_skipped_title">Синхронизация пропущена</string>
+    <string name="sync_progress_folder">Папка: %1$s</string>
+    <string name="sync_progress_item">Текущий файл: %1$s</string>
+    <string name="sync_progress_counts">Создано: %1$d · Обновлено: %2$d · Удалено: %3$d</string>
+    <string name="sync_progress_error">Ошибка: %1$s</string>
     <string name="pairing_pin_title">PIN</string>
     <string name="btn_dismiss">Скрыть</string>
 
@@ -69,6 +79,11 @@
     <string name="notification_channel_desc">Поддерживает файловый сервер Apsu активным в фоновом режиме</string>
     <string name="notification_title">Apsu запущен</string>
     <string name="notification_text">Локальный обмен файлами по Wi-Fi активен</string>
+    <string name="notification_sync_progress">Идёт синхронизация: %1$s</string>
+    <string name="notification_sync_done">Синхронизация: создано %1$d, обновлено %2$d, удалено %3$d</string>
+    <string name="notification_sync_warning">Синхронизация завершена с ошибками: %1$s</string>
+    <string name="notification_sync_failed">Ошибка синхронизации: %1$s</string>
+    <string name="notification_sync_interrupted">Синхронизация прервана</string>
 
     <!-- Paired Devices -->
     <string name="paired_devices_title">Сопряжённые компьютеры</string>

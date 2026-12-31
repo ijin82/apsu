@@ -10,6 +10,7 @@ object ApsuBridge {
     external fun stopServer()
     external fun isServerRunning(): Boolean
     external fun getStatusJSON(): String?
+    external fun getSyncSessionJSON(): String?
     external fun refreshDiscovery(): Boolean
     external fun generatePIN(): String?
     external fun revokeDevice(token: String): Boolean
