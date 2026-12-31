@@ -20,20 +20,23 @@ func TestSyncSessionStoreLifecycle(t *testing.T) {
 	}
 
 	updated, err := store.update(SyncSessionUpdate{
-		SessionID:   "session-1",
-		Folder:      stringPtr("Music"),
-		CurrentItem: stringPtr("song.mp3"),
-		Created:     intPtr(2),
-		Updated:     intPtr(1),
-		Deleted:     intPtr(3),
-		Skipped:     intPtr(1),
-		Errors:      intPtr(1),
+		SessionID:    "session-1",
+		Folder:       stringPtr("Music"),
+		CurrentItem:  stringPtr("song.mp3"),
+		Created:      intPtr(2),
+		Updated:      intPtr(1),
+		Deleted:      intPtr(3),
+		Skipped:      intPtr(1),
+		Errors:       intPtr(1),
+		TotalOps:     intPtr(10),
+		ProcessedOps: intPtr(4),
 	})
 	if err != nil {
 		t.Fatalf("update() failed: %v", err)
 	}
 	if updated.Folder != "Music" || updated.CurrentItem != "song.mp3" || updated.Created != 2 ||
-		updated.Updated != 1 || updated.Deleted != 3 || updated.Skipped != 1 || updated.Errors != 1 {
+		updated.Updated != 1 || updated.Deleted != 3 || updated.Skipped != 1 || updated.Errors != 1 ||
+		updated.TotalOps != 10 || updated.ProcessedOps != 4 {
 		t.Fatalf("updated session = %+v", updated)
 	}
 

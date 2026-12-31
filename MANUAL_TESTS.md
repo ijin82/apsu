@@ -309,11 +309,13 @@ that work is done.
 
 ### BUG-3 — Sync Progress on the Phone
 - [ ] Start a multi-file/multi-folder sync from the desktop; while it runs, the
-  phone app shows an active sync state with current activity/counters.
+  phone app shows an active sync state with current activity/counters and a
+  monotonically increasing completion percentage.
 - [ ] Switch the phone to another app during sync; the foreground notification
   continues to show sync progress (or a clear active state).
-- [ ] After sync completes, the phone shows the completed result and counts; the
-  active state clears.
+- [ ] After sync completes, the phone shows the completed result, counts, and a
+  finished label with the current local time in `HH:mm` format; the active state
+  clears.
 - [ ] Interrupt sync (disable Wi-Fi / stop server); the phone does not remain stuck
   on "in progress" and shows an interrupted/stale result.
 

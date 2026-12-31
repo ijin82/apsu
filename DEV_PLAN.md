@@ -54,9 +54,9 @@ Updated after Iterations 1–6, 8, 9, 10, and 13:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
-| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 85.6%; auth 94.4%, server 85.1%, storage 93.1%, discovery 95.8%, cmd/server 33.3% |
-| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 69.7%; client 80.4%, dbus 40.6%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 86.1%, cmd/apsu 21.1% |
-| `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest` (21 JVM tests) | coverage not measured yet (JaCoCo planned) |
+| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 86.1%; auth 94.4%, server 85.8%, storage 93.1%, discovery 95.8%, cmd/server 33.3% |
+| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 70.3%; client 80.4%, dbus 40.6%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 87.3%, cmd/apsu 21.1% |
+| `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest` (22 JVM tests) | coverage not measured yet (JaCoCo planned) |
 | `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests | `helpers.test.mjs` (11 Node tests) | coverage not measured yet (Node coverage planned) |
 | `scripts/` | Bash | None | 0% automated |
 
@@ -109,9 +109,9 @@ Initial targets (to be revisited after Iterations 2–5 establish the real basel
 
 | Component | Measurement | Current baseline | Initial target |
 |---|---|---|---|
-| `core/` | `go test -cover` | total 85.6%; auth 94.4%, server 85.1%, storage 93.1%, discovery 95.8%, cmd/server 33.3% | overall ≥70%; auth ≥90%; server ≥80%; storage ≥80%; discovery/cmd logic covered |
-| `cli/` | `go test -cover` | total 69.7%; client 80.4%, dbus 40.6%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 86.1%, cmd/apsu 21.1% | overall ≥60%; sync ≥80%; keyring ≥75%; client/mount ≥60%; dbus/discovery/cmd >0% |
-| `android/` | JUnit (JaCoCo added in Iteration 12) | 21 JVM tests; coverage not measured yet | pure Kotlin logic ≥70%; UI/device flows manual |
+| `core/` | `go test -cover` | total 86.1%; auth 94.4%, server 85.8%, storage 93.1%, discovery 95.8%, cmd/server 33.3% | overall ≥70%; auth ≥90%; server ≥80%; storage ≥80%; discovery/cmd logic covered |
+| `cli/` | `go test -cover` | total 70.3%; client 80.4%, dbus 40.6%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 87.3%, cmd/apsu 21.1% | overall ≥60%; sync ≥80%; keyring ≥75%; client/mount ≥60%; dbus/discovery/cmd >0% |
+| `android/` | JUnit (JaCoCo added in Iteration 12) | 22 JVM tests; coverage not measured yet | pure Kotlin logic ≥70%; UI/device flows manual |
 | `gnome-extension/` | Node test runner (coverage in Iteration 12) | 11 helper tests; coverage not measured yet | extracted helper modules ≥70%; Shell UI manual |
 | `scripts/` | shellcheck + script tests (to be added) | 0% | critical argument/path-safety logic tested; destructive paths dry-run |
 
@@ -571,6 +571,9 @@ the Apsu UI is in the background via the foreground notification.
   skipped titles, folder, current item, counters, error/summary, and last-session
   retention in the app process; the foreground notification polls the JNI session
   and shows progress/result counts.
+- [x] Add operation totals (`total_ops`/`processed_ops`) from the sync engine and
+  show the current percentage in the Android card/notification; completed/failed/
+  interrupted labels include the finished local clock time (`HH:mm`).
 - [x] Retain the last session in memory for the UI after completion; durable
   history persistence is deferred to Iteration 11.
 - [x] Add tests: Go session store/endpoints, timeout/supersede, malformed and
@@ -579,10 +582,11 @@ the Apsu UI is in the background via the foreground notification.
 
 **Verification:**
 
-- [x] Go and Android unit tests pass (`./scripts/test.sh`: 11 passed; Android 21
+- [x] Go and Android unit tests pass (`./scripts/test.sh`: 11 passed; Android 22
   JVM tests).
 - [ ] Manual: start a sync with many files and directories; the phone shows active
-  progress in the app and notification, then a completed state with counts.
+  progress percentage in the app and notification, then a completed state with
+  counts and the finish time (`HH:mm`).
 - [ ] Manual: interrupt the sync (network drop/stop server); the phone shows an
   interrupted/stale state rather than staying "in progress" forever.
 

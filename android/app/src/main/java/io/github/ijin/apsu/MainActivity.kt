@@ -697,14 +697,32 @@ fun ApsuMainScreen(
 
             syncSession?.let { session ->
                 item {
-                    val titleRes = when (session.status) {
-                        "active" -> R.string.sync_progress_title
-                        "completed" -> R.string.sync_completed_title
-                        "warning" -> R.string.sync_warning_title
-                        "failed" -> R.string.sync_failed_title
-                        "interrupted" -> R.string.sync_interrupted_title
-                        "skipped" -> R.string.sync_skipped_title
-                        else -> R.string.sync_progress_title
+                    val finishedClock = if (session.isActive) null else SyncTimeFormatter.formatClock(session.finishedAt)
+                    val titleText = when {
+                        session.isActive && session.totalOps > 0 ->
+                            stringResource(R.string.sync_progress_title_percent, session.progressPercent)
+                        session.isActive -> stringResource(R.string.sync_progress_title)
+                        finishedClock != null -> stringResource(
+                            when (session.status) {
+                                "completed" -> R.string.sync_completed_at
+                                "warning" -> R.string.sync_warning_at
+                                "failed" -> R.string.sync_failed_at
+                                "interrupted" -> R.string.sync_interrupted_at
+                                "skipped" -> R.string.sync_skipped_at
+                                else -> R.string.sync_completed_at
+                            },
+                            finishedClock
+                        )
+                        else -> stringResource(
+                            when (session.status) {
+                                "completed" -> R.string.sync_completed_title
+                                "warning" -> R.string.sync_warning_title
+                                "failed" -> R.string.sync_failed_title
+                                "interrupted" -> R.string.sync_interrupted_title
+                                "skipped" -> R.string.sync_skipped_title
+                                else -> R.string.sync_progress_title
+                            }
+                        )
                     }
                     Card(
                         shape = RoundedCornerShape(12.dp),
@@ -719,7 +737,7 @@ fun ApsuMainScreen(
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
-                                text = stringResource(titleRes),
+                                text = titleText,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
                                 color = MaterialTheme.colorScheme.onSurface

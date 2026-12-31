@@ -95,6 +95,9 @@ func TestSyncEngineReportsProgress(t *testing.T) {
 	if finishes[0]["created"] != float64(2) {
 		t.Fatalf("finish payload created = %#v, want 2", finishes[0]["created"])
 	}
+	if finishes[0]["total_ops"] != float64(3) || finishes[0]["processed_ops"] != float64(3) {
+		t.Fatalf("finish payload progress = total=%#v processed=%#v, want 3/3", finishes[0]["total_ops"], finishes[0]["processed_ops"])
+	}
 	foundFolder := false
 	for _, update := range updates {
 		if update["session_id"] != sessionID {

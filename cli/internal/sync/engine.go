@@ -20,6 +20,8 @@ type SyncStats struct {
 	DeletedCount int
 	SkippedCount int
 	ErrorCount   int
+	TotalOps     int
+	ProcessedOps int
 	Duration     time.Duration
 }
 
@@ -56,14 +58,16 @@ func (p *syncProgressReporter) update(folder, item string, total SyncStats, forc
 		return
 	}
 	update := client.SyncSessionUpdate{
-		SessionID:   p.sessionID,
-		Folder:      &folder,
-		CurrentItem: &item,
-		Created:     &total.CreatedCount,
-		Updated:     &total.UpdatedCount,
-		Deleted:     &total.DeletedCount,
-		Skipped:     &total.SkippedCount,
-		Errors:      &total.ErrorCount,
+		SessionID:    p.sessionID,
+		Folder:       &folder,
+		CurrentItem:  &item,
+		Created:      &total.CreatedCount,
+		Updated:      &total.UpdatedCount,
+		Deleted:      &total.DeletedCount,
+		Skipped:      &total.SkippedCount,
+		Errors:       &total.ErrorCount,
+		TotalOps:     &total.TotalOps,
+		ProcessedOps: &total.ProcessedOps,
 	}
 	if err := client.UpdateSyncSession(p.ip, p.port, p.token, update); err == nil {
 		p.lastSent = time.Now()
@@ -72,15 +76,17 @@ func (p *syncProgressReporter) update(folder, item string, total SyncStats, forc
 
 func (p *syncProgressReporter) finish(status, summary, errMsg string, total SyncStats) {
 	update := client.SyncSessionUpdate{
-		SessionID: p.sessionID,
-		Status:    &status,
-		Summary:   &summary,
-		Error:     &errMsg,
-		Created:   &total.CreatedCount,
-		Updated:   &total.UpdatedCount,
-		Deleted:   &total.DeletedCount,
-		Skipped:   &total.SkippedCount,
-		Errors:    &total.ErrorCount,
+		SessionID:    p.sessionID,
+		Status:       &status,
+		Summary:      &summary,
+		Error:        &errMsg,
+		Created:      &total.CreatedCount,
+		Updated:      &total.UpdatedCount,
+		Deleted:      &total.DeletedCount,
+		Skipped:      &total.SkippedCount,
+		Errors:       &total.ErrorCount,
+		TotalOps:     &total.TotalOps,
+		ProcessedOps: &total.ProcessedOps,
 	}
 	_ = client.FinishSyncSession(p.ip, p.port, p.token, update)
 }
@@ -219,6 +225,8 @@ func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (
 				combined.DeletedCount += folderStats.DeletedCount
 				combined.SkippedCount += folderStats.SkippedCount
 				combined.ErrorCount += folderStats.ErrorCount
+				combined.TotalOps += folderStats.TotalOps
+				combined.ProcessedOps += folderStats.ProcessedOps
 				reporter.update(rf.Name, item, combined, force)
 			}
 			progress("", SyncStats{}, true)
@@ -228,6 +236,8 @@ func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (
 		totalStats.UpdatedCount += stats.UpdatedCount
 		totalStats.DeletedCount += stats.DeletedCount
 		totalStats.ErrorCount += stats.ErrorCount
+		totalStats.TotalOps += stats.TotalOps
+		totalStats.ProcessedOps += stats.ProcessedOps
 
 		if folderErr != nil {
 			hadError = true
@@ -440,6 +450,34 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 		}
 	}
 
+	totalOps := 0
+	for d := range localDirs {
+		if !remoteDirs[d] {
+			totalOps++
+		}
+	}
+	for rel, localFi := range localFiles {
+		remFi, exists := remoteFiles[rel]
+		if !exists || remFi.Size != localFi.Size() || localFi.ModTime().After(remFi.ModTime.Add(2*time.Second)) {
+			totalOps++
+		}
+	}
+	for rel := range remoteFiles {
+		if _, exists := localFiles[rel]; !exists {
+			totalOps++
+		}
+	}
+	for d := range remoteDirs {
+		if !localDirs[d] {
+			totalOps++
+		}
+	}
+	stats.TotalOps = totalOps
+	processedOps := 0
+	if progress != nil {
+		progress("", stats, true)
+	}
+
 	// 3. Create missing directories on remote
 	// Sort directory keys to ensure parent directories are created first
 	sortedDirs := make([]string, 0, len(localDirs))
@@ -462,6 +500,8 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 					e.logger.Log(remoteFolder, "CREATE DIR", d, "")
 				}
 			}
+			processedOps++
+			stats.ProcessedOps = processedOps
 			if progress != nil {
 				progress(d, stats, false)
 			}
@@ -491,6 +531,8 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 				if e.logger != nil {
 					e.logger.Log(remoteFolder, opType+" ERROR", rel, err.Error())
 				}
+				processedOps++
+				stats.ProcessedOps = processedOps
 				if progress != nil {
 					progress(rel, stats, false)
 				}
@@ -510,6 +552,8 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 				if e.logger != nil {
 					e.logger.Log(remoteFolder, opType, rel, fmt.Sprintf("%d bytes", localFi.Size()))
 				}
+				processedOps++
+				stats.ProcessedOps = processedOps
 				if progress != nil {
 					progress(rel, stats, false)
 				}
@@ -533,6 +577,7 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 			if e.logger != nil {
 				e.logger.LogInfo(remoteFolder, errMsg)
 			}
+			stats.ProcessedOps = processedOps
 			return stats, fmt.Errorf("%s", errMsg)
 		}
 
@@ -542,6 +587,7 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 			if e.logger != nil {
 				e.logger.LogInfo(remoteFolder, errMsg)
 			}
+			stats.ProcessedOps = processedOps
 			return stats, fmt.Errorf("%s", errMsg)
 		}
 	}
@@ -561,6 +607,8 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 					e.logger.Log(remoteFolder, "DELETE FILE", rel, "")
 				}
 			}
+			processedOps++
+			stats.ProcessedOps = processedOps
 			if progress != nil {
 				progress(rel, stats, false)
 			}
@@ -589,6 +637,8 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 					e.logger.Log(remoteFolder, "DELETE DIR", d, "")
 				}
 			}
+			processedOps++
+			stats.ProcessedOps = processedOps
 			if progress != nil {
 				progress(d, stats, false)
 			}
@@ -596,6 +646,7 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 	}
 
 	if progress != nil {
+		stats.ProcessedOps = processedOps
 		progress("", stats, true)
 	}
 	return stats, nil

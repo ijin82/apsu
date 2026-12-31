@@ -1,6 +1,9 @@
 package io.github.ijin.apsu
 
 import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 data class ApsuSyncSession(
     val id: String,
@@ -13,6 +16,8 @@ data class ApsuSyncSession(
     val deleted: Int,
     val skipped: Int,
     val errors: Int,
+    val totalOps: Int,
+    val processedOps: Int,
     val startedAt: String,
     val updatedAt: String,
     val finishedAt: String,
@@ -21,6 +26,11 @@ data class ApsuSyncSession(
 ) {
     val isActive: Boolean
         get() = status == "active"
+
+    val progressPercent: Int
+        get() = if (totalOps <= 0) 0 else ((processedOps.toDouble() / totalOps) * 100)
+            .toInt()
+            .coerceIn(0, 100)
 
     companion object {
         fun parse(jsonText: String?): ApsuSyncSession? {
@@ -40,6 +50,8 @@ data class ApsuSyncSession(
                     deleted = json.optInt("deleted", 0),
                     skipped = json.optInt("skipped", 0),
                     errors = json.optInt("errors", 0),
+                    totalOps = json.optInt("total_ops", 0),
+                    processedOps = json.optInt("processed_ops", 0),
                     startedAt = json.optString("started_at", ""),
                     updatedAt = json.optString("updated_at", ""),
                     finishedAt = json.optString("finished_at", ""),
@@ -49,6 +61,21 @@ data class ApsuSyncSession(
             } catch (e: Exception) {
                 null
             }
+        }
+    }
+}
+
+object SyncTimeFormatter {
+    fun formatClock(timestamp: String, zone: ZoneId = ZoneId.systemDefault()): String? {
+        if (timestamp.isBlank()) {
+            return null
+        }
+        return try {
+            Instant.parse(timestamp)
+                .atZone(zone)
+                .format(DateTimeFormatter.ofPattern("HH:mm"))
+        } catch (e: Exception) {
+            null
         }
     }
 }

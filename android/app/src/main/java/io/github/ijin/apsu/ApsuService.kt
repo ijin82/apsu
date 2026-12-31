@@ -281,19 +281,38 @@ class ApsuService : Service() {
         val text = when {
             session == null -> locCtx.getString(R.string.notification_text)
             session.isActive -> {
-                val target = session.folder.ifBlank { session.currentItem }
-                if (target.isBlank()) {
-                    locCtx.getString(R.string.sync_progress_title)
+                val target = session.folder
+                    .ifBlank { session.currentItem }
+                    .ifBlank { locCtx.getString(R.string.sync_progress_title) }
+                if (session.totalOps > 0) {
+                    locCtx.getString(
+                        R.string.notification_sync_progress_percent,
+                        target,
+                        session.progressPercent
+                    )
                 } else {
                     locCtx.getString(R.string.notification_sync_progress, target)
                 }
             }
-            session.status == "completed" -> locCtx.getString(
-                R.string.notification_sync_done,
-                session.created,
-                session.updated,
-                session.deleted
-            )
+            session.status == "completed" -> {
+                val clock = SyncTimeFormatter.formatClock(session.finishedAt)
+                if (clock != null) {
+                    locCtx.getString(
+                        R.string.notification_sync_done_at,
+                        clock,
+                        session.created,
+                        session.updated,
+                        session.deleted
+                    )
+                } else {
+                    locCtx.getString(
+                        R.string.notification_sync_done,
+                        session.created,
+                        session.updated,
+                        session.deleted
+                    )
+                }
+            }
             session.status == "warning" -> locCtx.getString(
                 R.string.notification_sync_warning,
                 session.summary.ifBlank { session.error }

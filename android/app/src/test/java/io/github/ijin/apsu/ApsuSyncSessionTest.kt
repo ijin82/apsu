@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneId
 
 class ApsuSyncSessionTest {
 
@@ -21,6 +22,8 @@ class ApsuSyncSessionTest {
                 "updated":1,
                 "deleted":3,
                 "errors":1,
+                "total_ops":10,
+                "processed_ops":4,
                 "started_at":"2026-01-02T03:04:05Z"
             }"""
         )
@@ -32,6 +35,9 @@ class ApsuSyncSessionTest {
         assertEquals(1, session.updated)
         assertEquals(3, session.deleted)
         assertEquals(1, session.errors)
+        assertEquals(10, session.totalOps)
+        assertEquals(4, session.processedOps)
+        assertEquals(40, session.progressPercent)
     }
 
     @Test
@@ -50,5 +56,19 @@ class ApsuSyncSessionTest {
         assertNull(ApsuSyncSession.parse(null))
         assertNull(ApsuSyncSession.parse("{"))
         assertNull(ApsuSyncSession.parse("not json"))
+    }
+
+    @Test
+    fun formatFinishedClockTime() {
+        assertEquals(
+            "03:04",
+            SyncTimeFormatter.formatClock("2026-01-02T03:04:05Z", ZoneId.of("UTC"))
+        )
+        assertEquals(
+            "05:04",
+            SyncTimeFormatter.formatClock("2026-01-02T03:04:05Z", ZoneId.of("Europe/Kaliningrad"))
+        )
+        assertNull(SyncTimeFormatter.formatClock(""))
+        assertNull(SyncTimeFormatter.formatClock("not-a-time"))
     }
 }

@@ -22,35 +22,39 @@ const (
 )
 
 type SyncSession struct {
-	ID          string     `json:"id"`
-	DeviceName  string     `json:"device_name"`
-	Status      string     `json:"status"`
-	Folder      string     `json:"folder,omitempty"`
-	CurrentItem string     `json:"current_item,omitempty"`
-	Created     int        `json:"created"`
-	Updated     int        `json:"updated"`
-	Deleted     int        `json:"deleted"`
-	Skipped     int        `json:"skipped"`
-	Errors      int        `json:"errors"`
-	StartedAt   time.Time  `json:"started_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-	FinishedAt  *time.Time `json:"finished_at,omitempty"`
-	Summary     string     `json:"summary,omitempty"`
-	Error       string     `json:"error,omitempty"`
+	ID           string     `json:"id"`
+	DeviceName   string     `json:"device_name"`
+	Status       string     `json:"status"`
+	Folder       string     `json:"folder,omitempty"`
+	CurrentItem  string     `json:"current_item,omitempty"`
+	Created      int        `json:"created"`
+	Updated      int        `json:"updated"`
+	Deleted      int        `json:"deleted"`
+	Skipped      int        `json:"skipped"`
+	Errors       int        `json:"errors"`
+	TotalOps     int        `json:"total_ops"`
+	ProcessedOps int        `json:"processed_ops"`
+	StartedAt    time.Time  `json:"started_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	FinishedAt   *time.Time `json:"finished_at,omitempty"`
+	Summary      string     `json:"summary,omitempty"`
+	Error        string     `json:"error,omitempty"`
 }
 
 type SyncSessionUpdate struct {
-	SessionID   string  `json:"session_id"`
-	Status      *string `json:"status,omitempty"`
-	Folder      *string `json:"folder,omitempty"`
-	CurrentItem *string `json:"current_item,omitempty"`
-	Created     *int    `json:"created,omitempty"`
-	Updated     *int    `json:"updated,omitempty"`
-	Deleted     *int    `json:"deleted,omitempty"`
-	Skipped     *int    `json:"skipped,omitempty"`
-	Errors      *int    `json:"errors,omitempty"`
-	Summary     *string `json:"summary,omitempty"`
-	Error       *string `json:"error,omitempty"`
+	SessionID    string  `json:"session_id"`
+	Status       *string `json:"status,omitempty"`
+	Folder       *string `json:"folder,omitempty"`
+	CurrentItem  *string `json:"current_item,omitempty"`
+	Created      *int    `json:"created,omitempty"`
+	Updated      *int    `json:"updated,omitempty"`
+	Deleted      *int    `json:"deleted,omitempty"`
+	Skipped      *int    `json:"skipped,omitempty"`
+	Errors       *int    `json:"errors,omitempty"`
+	TotalOps     *int    `json:"total_ops,omitempty"`
+	ProcessedOps *int    `json:"processed_ops,omitempty"`
+	Summary      *string `json:"summary,omitempty"`
+	Error        *string `json:"error,omitempty"`
 }
 
 type SyncSessionStartRequest struct {
@@ -164,6 +168,12 @@ func applySyncSessionUpdate(session *SyncSession, update SyncSessionUpdate) {
 	}
 	if update.Errors != nil {
 		session.Errors = *update.Errors
+	}
+	if update.TotalOps != nil {
+		session.TotalOps = *update.TotalOps
+	}
+	if update.ProcessedOps != nil {
+		session.ProcessedOps = *update.ProcessedOps
 	}
 	if update.Summary != nil {
 		session.Summary = *update.Summary
