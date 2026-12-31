@@ -317,6 +317,15 @@ that work is done.
 
 ---
 
+## 8. CI Verification (Iteration 6)
+
+- [ ] Pushing a branch/PR triggers all jobs in `.github/workflows/ci.yml`; Go,
+  Android, and quality jobs pass on a clean checkout.
+- [ ] In a separate branch, intentionally break a test and verify CI fails.
+- [ ] Confirm CI uploads no APK artifacts and has no access to signing secrets.
+
+---
+
 ## Known Manual-Only Areas (Keep Updated)
 
 The following areas are currently not covered by automated tests and must be

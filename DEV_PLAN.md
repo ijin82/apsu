@@ -50,7 +50,7 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–5 and 13:
+Updated after Iterations 1–6 and 13:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
@@ -60,6 +60,10 @@ Updated after Iterations 1–5 and 13:
 | `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests | `helpers.test.mjs` (11 Node tests) | coverage not measured yet (Node coverage planned) |
 | `scripts/` | Bash | None | 0% automated |
 
+Unified local runner: `./scripts/test.sh`. CI workflow:
+`.github/workflows/ci.yml` (Go, Android unit tests, language and GNOME helper
+checks).
+
 Known gaps:
 
 - All Go packages now have automated tests; Go `main`/signal handling and live
@@ -68,8 +72,7 @@ Known gaps:
   and folder-policy logic is now covered by JVM unit tests.
 - GNOME Shell UI, D-Bus integration, dialogs, and version compatibility remain
   manual; pure extension logic is now covered by Node tests.
-- There is no single documented test command or CI quality gate covering all
-  components.
+- The CI workflow has not yet run remotely; first push/PR verification is pending.
 - Default CLI/Android version strings (`1.4.1`) do not match the latest git tag
   (`v1.5.1`), though release scripts override versions at build time; this needs a
   deliberate policy/audit before any version bump.
@@ -150,7 +153,7 @@ Coordination notes:
 - [x] **Iteration 3** — CLI/daemon (`cli/`) automated test coverage (manual verification pending).
 - [x] **Iteration 4** — Android unit-test foundation and pure-logic extraction (manual verification pending).
 - [x] **Iteration 5** — GNOME extension testability (manual verification pending).
-- [ ] **Iteration 6** — Unified test runner and CI quality gate.
+- [x] **Iteration 6** — Unified test runner and CI quality gate (remote CI verification pending).
 - [ ] **Iteration 7** — Cross-component manual verification pass (device + GNOME 45–48).
 - [ ] **Iteration 8** — Sync sources through symlinked folders (BUG-1).
 - [ ] **Iteration 9** — Persistent Android background connection and disconnect visibility (BUG-2).
@@ -361,27 +364,30 @@ changing user-facing localization content.
 
 ---
 
-## Iteration 6 — Unified Test Runner & CI Quality Gate (Planned)
+## Iteration 6 — Unified Test Runner & CI Quality Gate (Implemented; remote CI verification pending)
 
 **Goal:** Provide one command that runs all repeatable checks and prevent
 regressions in CI.
 
 **Changes:**
 
-- [ ] Add a script (for example `scripts/test.sh`) that runs Go format/vet/tests,
-  Android unit tests when the SDK is available, GNOME helper tests, and language
-  audit; print a clear `SKIPPED` reason for unavailable toolchains.
-- [ ] Decide and add a CI workflow (GitHub Actions or equivalent) for Go core/CLI
-  tests; add Android/GNOME jobs only if self-hosted or emulator resources are
-  available.
-- [ ] Ensure CI never exposes signing secrets or uploads APKs by default.
-- [ ] Document the test runner in `AGENTS.md` and `README.md` if user-facing.
+- [x] Add `scripts/test.sh`: language audit, Go gofmt/vet/race tests for `core` and
+  `cli`, GNOME syntax/helper tests, and Android unit tests/debug build when the SDK
+  is available; unavailable toolchains are printed as `SKIP` with a reason.
+- [x] Add GitHub Actions workflow `.github/workflows/ci.yml` with Go (`core`, `cli`),
+  Android unit-test/debug-build, and language/Node-helper jobs.
+- [x] Ensure CI never uploads APKs or uses signing secrets (read-only permissions,
+  no upload/signing steps).
+- [x] Document the runner in `AGENTS.md` and `README.md`.
 
 **Verification:**
 
-- [ ] Running the script locally reproduces all automated checks.
+- [x] Running `./scripts/test.sh` on the clean tree reproduces all automated checks
+  (11 passed, 0 failed, 0 skipped).
+- [x] A temporary failing Go test makes `./scripts/test.sh` exit non-zero
+  (10 passed, 1 failed); the temporary file was removed afterwards.
 - [ ] CI fails on a deliberately broken test and passes on a clean checkout
-  (verified in a branch before merging).
+  (verified in a remote branch/PR; pending).
 
 ---
 

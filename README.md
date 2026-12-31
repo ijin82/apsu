@@ -146,6 +146,22 @@ systemctl --user restart apsu.service
 > ```
 > When autostart is disabled, the GNOME Quick Settings toggle stays turned off on boot, and no background polling occurs. You can activate Apsu at any time simply by clicking the toggle in Quick Settings or running `apsu service start`.
 
+## Testing
+
+Run all automated checks with the unified local runner:
+
+```bash
+./scripts/test.sh
+```
+
+It runs the language-policy audit, Go formatting/vet/race tests for `core` and
+`cli`, GNOME extension helper tests, and the Android unit-test/debug build. Missing
+toolchains (Go, Node, Java/Android SDK) are reported as `SKIP` with a reason; any
+executed failure makes the script exit non-zero.
+
+The same checks run in GitHub Actions via `.github/workflows/ci.yml`. CI does not
+upload APKs or use signing secrets.
+
 ## 🔄 Synchronized Folders (Desktop ➔ Phone One-Way Sync)
 
 Apsu features **One-Way Folder Synchronization** from your Linux desktop directly to your Android device.

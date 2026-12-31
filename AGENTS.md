@@ -156,6 +156,9 @@ Automated tests are required everywhere it is technically possible.
 Run the applicable commands after each change:
 
 ```bash
+# Unified local runner (all applicable checks; prints SKIP reasons)
+./scripts/test.sh
+
 # Go core
 cd core && gofmt -l . && go vet ./... && go test ./...
 
