@@ -50,12 +50,12 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–6 and 13:
+Updated after Iterations 1–6, 8, and 13:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
 | `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 87.4%; auth 94.4%, server 87.8%, storage 93.1%, discovery 95.8%, cmd/server 33.3% |
-| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 70.0%; client 89.1%, dbus 39.9%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 87.5%, cmd/apsu 21.1% |
+| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 70.4%; client 89.1%, dbus 39.9%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 85.8%, cmd/apsu 21.1% |
 | `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug` | `ApsuConfigCodecTest`, `FolderPolicyTest` (15 JVM tests) | coverage not measured yet (JaCoCo planned) |
 | `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests | `helpers.test.mjs` (11 Node tests) | coverage not measured yet (Node coverage planned) |
 | `scripts/` | Bash | None | 0% automated |
@@ -105,7 +105,7 @@ Initial targets (to be revisited after Iterations 2–5 establish the real basel
 | Component | Measurement | Current baseline | Initial target |
 |---|---|---|---|
 | `core/` | `go test -cover` | total 87.4%; auth 94.4%, server 87.8%, storage 93.1%, discovery 95.8%, cmd/server 33.3% | overall ≥70%; auth ≥90%; server ≥80%; storage ≥80%; discovery/cmd logic covered |
-| `cli/` | `go test -cover` | total 70.0%; client 89.1%, dbus 39.9%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 87.5%, cmd/apsu 21.1% | overall ≥60%; sync ≥80%; keyring ≥75%; client/mount ≥60%; dbus/discovery/cmd >0% |
+| `cli/` | `go test -cover` | total 70.4%; client 89.1%, dbus 39.9%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 85.8%, cmd/apsu 21.1% | overall ≥60%; sync ≥80%; keyring ≥75%; client/mount ≥60%; dbus/discovery/cmd >0% |
 | `android/` | JUnit (JaCoCo added in Iteration 12) | 15 JVM tests; coverage not measured yet | pure Kotlin logic ≥70%; UI/device flows manual |
 | `gnome-extension/` | Node test runner (coverage in Iteration 12) | 11 helper tests; coverage not measured yet | extracted helper modules ≥70%; Shell UI manual |
 | `scripts/` | shellcheck + script tests (to be added) | 0% | critical argument/path-safety logic tested; destructive paths dry-run |
@@ -155,7 +155,7 @@ Coordination notes:
 - [x] **Iteration 5** — GNOME extension testability (manual verification pending).
 - [x] **Iteration 6** — Unified test runner and CI quality gate (remote CI verification pending).
 - [ ] **Iteration 7** — Cross-component manual verification pass (device + GNOME 45–48).
-- [ ] **Iteration 8** — Sync sources through symlinked folders (BUG-1).
+- [x] **Iteration 8** — Sync sources through symlinked folders (BUG-1, manual verification pending).
 - [ ] **Iteration 9** — Persistent Android background connection and disconnect visibility (BUG-2).
 - [ ] **Iteration 10** — Live sync progress on the phone (BUG-3).
 - [ ] **Iteration 11** — Sync session history/log visibility (BUG-4).
@@ -413,7 +413,7 @@ regressions in CI.
 
 ---
 
-## Iteration 8 — Sync Sources Through Symlinked Folders (BUG-1, Planned)
+## Iteration 8 — Sync Sources Through Symlinked Folders (BUG-1, Implemented; manual verification pending)
 
 **Goal:** A sync mapping whose local source is a symlink to a directory must sync
 the same as a mapping to the physical directory. Symlinks inside the source tree
@@ -434,27 +434,27 @@ must be handled according to an explicit, tested policy.
 
 **Changes:**
 
-- [ ] Resolve the mapping root with `filepath.EvalSymlinks` after validating it;
-  reject broken links, non-directories, and unreadable roots with a clear log entry.
-- [ ] Walk the resolved root and use it for local file joins while preserving the
-  configured path for display/log messages.
-- [ ] Define and implement nested-symlink behavior: follow symlinked directories
-  whose targets stay inside the resolved source root, skip external/broken/cyclic
-  links with a log entry, and avoid infinite recursion with visited real paths.
-- [ ] Add automated tests in `cli/internal/sync/engine_test.go` for:
-  root symlink to a directory; symlinked subdirectory inside the root; symlink to a
-  file; broken symlink; symlink escaping outside the root; symlink cycle; mixed real
-  and symlinked content with expected create/update/delete counts.
-- [ ] Write the symlink regression tests first so they fail on the current
-  `WalkDir` behavior, then make them pass with the fix.
-- [ ] Ensure an unreadable/empty scan cannot trigger destructive remote deletion
-  (existing mass-deletion safeguards remain covered by tests).
-- [ ] Add manual checks to `MANUAL_TESTS.md` for mapping a symlinked folder and
-  verifying sync output and logs.
+- [x] Add `resolveSyncRoot`: resolve the mapping with `filepath.EvalSymlinks`, reject
+  broken links/non-directories/unreadable roots with a clear log entry, and recheck
+  `IsProtectedPath` on the resolved target.
+- [x] Replace `filepath.WalkDir` with `scanLocalTree`: walk the resolved root, use it
+  for file joins, and keep the configured mapping path in the session log (with the
+  resolved path when they differ).
+- [x] Implement nested-symlink behavior: follow symlinked directories whose targets
+  stay inside the resolved root, follow internal file symlinks, skip
+  external/broken/cyclic links with log entries, and track ancestor real paths to
+  prevent recursion.
+- [x] Add regression tests in `cli/internal/sync/engine_symlink_test.go` for a root
+  symlink, a nested symlinked directory, external and broken links, a symlink cycle,
+  readability validation, and expected upload counts.
+- [x] Keep the existing mass-deletion safeguards and empty-scan protection covered;
+  an unreadable root now fails before scanning.
+- [x] Extend manual BUG-1 checks in `MANUAL_TESTS.md` for cycle/readability cases.
 
 **Verification:**
 
-- [ ] `cd cli && gofmt -l . && go vet ./... && go test -race ./...` passes.
+- [x] `cd cli && gofmt -l . && go vet ./... && go test -race ./...` passes.
+- [x] CLI coverage remains above targets: total 70.4%, sync 85.8%.
 - [ ] Manual: map a symlink to a folder, run `apsu sync`, verify expected files are
   created/updated/deleted on the phone and external symlinks are not copied.
 

@@ -275,6 +275,10 @@ that work is done.
   policy without recursion errors.
 - [ ] Put a symlink inside the source that points outside the source root and a
   broken symlink; verify they are skipped and visibly logged, not uploaded.
+- [ ] Put a symlink inside the source that points to the source root (cycle);
+  sync terminates, logs the cycle, and does not create recursive directories.
+- [ ] Make the mapped source root unreadable; sync refuses it with a clear log
+  entry and does not delete remote files.
 - [ ] Verify a source containing only broken/unsupported links cannot cause remote
   files to be mass-deleted.
 

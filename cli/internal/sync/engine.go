@@ -2,6 +2,7 @@ package sync
 
 import (
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -128,16 +129,23 @@ func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (
 			continue
 		}
 
-		fi, err := os.Stat(cleanLocal)
-		if err != nil || !fi.IsDir() {
+		resolvedLocal, err := resolveSyncRoot(cleanLocal)
+		if err != nil {
 			if e.logger != nil {
-				e.logger.LogInfo(rf.Name, fmt.Sprintf("SKIPPED: Local folder '%s' does not exist or is not a directory", cleanLocal))
+				e.logger.LogInfo(rf.Name, fmt.Sprintf("SKIPPED: %v", err))
+			}
+			totalStats.SkippedCount++
+			continue
+		}
+		if protected, reason := IsProtectedPath(resolvedLocal); protected {
+			if e.logger != nil {
+				e.logger.LogInfo(rf.Name, fmt.Sprintf("REFUSED: %s and cannot be mapped as sync source (resolved from '%s')", reason, cleanLocal))
 			}
 			totalStats.SkippedCount++
 			continue
 		}
 
-		stats, folderErr := e.syncSingleFolder(deviceName, ip, port, info.TLSPort, info.CertFingerprint, token, rf.Name, cleanLocal)
+		stats, folderErr := e.syncSingleFolder(deviceName, ip, port, info.TLSPort, info.CertFingerprint, token, rf.Name, resolvedLocal, cleanLocal)
 		totalStats.CreatedCount += stats.CreatedCount
 		totalStats.UpdatedCount += stats.UpdatedCount
 		totalStats.DeletedCount += stats.DeletedCount
@@ -173,58 +181,144 @@ func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (
 	return totalStats, summaryMsg, nil
 }
 
-func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, certFP, token string, remoteFolder, localRoot string) (SyncStats, error) {
-	var stats SyncStats
-
-	if e.logger != nil {
-		e.logger.LogInfo(remoteFolder, fmt.Sprintf("Source: %s -> Target: %s", localRoot, remoteFolder))
+func resolveSyncRoot(localPath string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(localPath)
+	if err != nil {
+		return "", fmt.Errorf("local folder '%s' cannot be resolved: %w", localPath, err)
 	}
+	resolved = filepath.Clean(resolved)
 
-	// 1. Scan local tree
+	fi, err := os.Stat(resolved)
+	if err != nil {
+		return "", fmt.Errorf("local folder '%s' cannot be accessed: %w", localPath, err)
+	}
+	if !fi.IsDir() {
+		return "", fmt.Errorf("local folder '%s' is not a directory (resolved: '%s')", localPath, resolved)
+	}
+	dir, err := os.Open(resolved)
+	if err != nil {
+		return "", fmt.Errorf("local folder '%s' cannot be read: %w", localPath, err)
+	}
+	defer dir.Close()
+	if _, err := dir.Readdirnames(1); err != nil && err != io.EOF {
+		return "", fmt.Errorf("local folder '%s' cannot be read: %w", localPath, err)
+	}
+	return resolved, nil
+}
+
+func isPathWithin(root, target string) bool {
+	rel, err := filepath.Rel(root, target)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel))
+}
+
+func scanLocalTree(root string, logger *SyncLogger, remoteFolder string) (map[string]fs.FileInfo, map[string]bool, error) {
 	localFiles := make(map[string]fs.FileInfo)
 	localDirs := make(map[string]bool)
 
-	err := filepath.WalkDir(localRoot, func(p string, d fs.DirEntry, err error) error {
+	var walk func(absDir, relDir string, ancestors map[string]bool) error
+	walk = func(absDir, relDir string, ancestors map[string]bool) error {
+		realDir, err := filepath.EvalSymlinks(absDir)
+		if err != nil {
+			return fmt.Errorf("cannot resolve directory '%s': %w", absDir, err)
+		}
+		realDir = filepath.Clean(realDir)
+		if ancestors[realDir] {
+			if logger != nil {
+				logger.LogInfo(remoteFolder, fmt.Sprintf("SKIPPED: Symlink cycle at '%s'", relDir))
+			}
+			return nil
+		}
+		if relDir != "" {
+			localDirs[relDir] = true
+		}
+		ancestors[realDir] = true
+		defer delete(ancestors, realDir)
+
+		entries, err := os.ReadDir(absDir)
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(localRoot, p)
-		if err != nil || rel == "." {
-			return nil
-		}
-		// Convert Windows slashes to WebDAV standard /
-		rel = filepath.ToSlash(rel)
+		for _, entry := range entries {
+			rel := entry.Name()
+			if relDir != "" {
+				rel = filepath.Join(relDir, entry.Name())
+			}
+			relSlash := filepath.ToSlash(rel)
+			abs := filepath.Join(absDir, entry.Name())
 
-		if d.IsDir() {
-			localDirs[rel] = true
-		} else {
-			// Symlink escape protection: ensure symlink targets stay within localRoot
-			if d.Type()&os.ModeSymlink != 0 {
-				resolved, err := filepath.EvalSymlinks(p)
+			if entry.IsDir() {
+				if err := walk(abs, relSlash, ancestors); err != nil {
+					return err
+				}
+				continue
+			}
+
+			if entry.Type()&os.ModeSymlink != 0 {
+				resolved, err := filepath.EvalSymlinks(abs)
 				if err != nil {
-					if e.logger != nil {
-						e.logger.LogInfo(remoteFolder, fmt.Sprintf("SKIPPED: Broken symlink '%s'", rel))
+					if logger != nil {
+						logger.LogInfo(remoteFolder, fmt.Sprintf("SKIPPED: Broken symlink '%s'", relSlash))
 					}
-					return nil
+					continue
 				}
-				cleanResolved := filepath.Clean(resolved)
-				cleanRoot := filepath.Clean(localRoot)
-				relToRoot, err := filepath.Rel(cleanRoot, cleanResolved)
-				if err != nil || strings.HasPrefix(relToRoot, "..") || filepath.IsAbs(relToRoot) {
-					if e.logger != nil {
-						e.logger.LogInfo(remoteFolder, fmt.Sprintf("SKIPPED: Symlink '%s' points outside source folder (%s)", rel, cleanResolved))
+				resolved = filepath.Clean(resolved)
+				if !isPathWithin(root, resolved) {
+					if logger != nil {
+						logger.LogInfo(remoteFolder, fmt.Sprintf("SKIPPED: Symlink '%s' points outside source folder (%s)", relSlash, resolved))
 					}
-					return nil
+					continue
 				}
+				info, err := os.Stat(resolved)
+				if err != nil {
+					if logger != nil {
+						logger.LogInfo(remoteFolder, fmt.Sprintf("SKIPPED: Broken symlink '%s'", relSlash))
+					}
+					continue
+				}
+				if info.IsDir() {
+					if err := walk(resolved, relSlash, ancestors); err != nil {
+						return err
+					}
+					continue
+				}
+				localFiles[relSlash] = info
+				continue
 			}
 
-			info, err := d.Info()
-			if err == nil {
-				localFiles[rel] = info
+			info, err := entry.Info()
+			if err != nil {
+				if logger != nil {
+					logger.LogInfo(remoteFolder, fmt.Sprintf("SKIPPED: Cannot read metadata for '%s': %v", relSlash, err))
+				}
+				continue
 			}
+			localFiles[relSlash] = info
 		}
 		return nil
-	})
+	}
+
+	if err := walk(root, "", make(map[string]bool)); err != nil {
+		return nil, nil, err
+	}
+	return localFiles, localDirs, nil
+}
+
+func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, certFP, token string, remoteFolder, localRoot, displayRoot string) (SyncStats, error) {
+	var stats SyncStats
+
+	if e.logger != nil {
+		source := displayRoot
+		if displayRoot != localRoot {
+			source = fmt.Sprintf("%s (resolved: %s)", displayRoot, localRoot)
+		}
+		e.logger.LogInfo(remoteFolder, fmt.Sprintf("Source: %s -> Target: %s", source, remoteFolder))
+	}
+
+	// 1. Scan local tree
+	localFiles, localDirs, err := scanLocalTree(localRoot, e.logger, remoteFolder)
 	if err != nil {
 		if e.logger != nil {
 			e.logger.LogInfo(remoteFolder, fmt.Sprintf("Error scanning local directory: %v", err))
