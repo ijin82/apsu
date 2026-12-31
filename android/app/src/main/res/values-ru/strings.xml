@@ -21,6 +21,9 @@
     <string name="server_start">Запустить</string>
     <string name="server_stop">Остановить</string>
     <string name="server_pair_pc">PIN</string>
+    <string name="server_desktop_connected">ПК подключён</string>
+    <string name="server_desktop_waiting">Ожидание подключения ПК</string>
+    <string name="server_last_client_activity">Последняя активность ПК: %1$s</string>
     <string name="pairing_pin_title">PIN</string>
     <string name="btn_dismiss">Скрыть</string>
 

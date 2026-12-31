@@ -21,6 +21,9 @@
     <string name="server_start">Start Server</string>
     <string name="server_stop">Stop Server</string>
     <string name="server_pair_pc">Pair PC</string>
+    <string name="server_desktop_connected">Desktop connected</string>
+    <string name="server_desktop_waiting">Waiting for desktop connection</string>
+    <string name="server_last_client_activity">Last desktop activity: %1$s</string>
     <string name="pairing_pin_title">Pairing PIN Code</string>
     <string name="btn_dismiss">Dismiss</string>
 

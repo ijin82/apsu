@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"apsu/cli/internal/keyring"
 	"apsu/cli/internal/mount"
@@ -333,5 +334,41 @@ func TestDaemonStopUnmountsMountedDevices(t *testing.T) {
 	d.Stop()
 	if mounter.unmountCalls != 1 {
 		t.Fatalf("Stop() unmount calls = %d, want 1", mounter.unmountCalls)
+	}
+}
+
+func TestConnectionState(t *testing.T) {
+	now := time.Now()
+	if got := connectionState(true, true, time.Time{}); got != "connected" {
+		t.Fatalf("connectionState(online, paired) = %q", got)
+	}
+	if got := connectionState(true, false, time.Time{}); got != "pairing_required" {
+		t.Fatalf("connectionState(online, unpaired) = %q", got)
+	}
+	if got := connectionState(false, true, now); got != "disconnected" {
+		t.Fatalf("connectionState(offline, seen) = %q", got)
+	}
+	if got := connectionState(false, false, time.Time{}); got != "unknown" {
+		t.Fatalf("connectionState(offline, unseen) = %q", got)
+	}
+}
+
+func TestDaemonVerifyAndTouchHeartbeat(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/heartbeat" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"valid":true,"last_client_activity":"2026-01-02T03:04:05Z"}`))
+	}))
+	defer server.Close()
+	ip, port := testServerAddress(t, server)
+
+	d := newTestDaemon(t, &fakeMounter{})
+	if !d.verifyAndTouch(ip, port, "token") {
+		t.Fatal("verifyAndTouch() failed on a valid heartbeat")
+	}
+	if _, ok := d.lastSeen[ip]; !ok {
+		t.Fatal("verifyAndTouch() did not record last seen")
 	}
 }

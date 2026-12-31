@@ -250,6 +250,52 @@ func VerifyTokenSecure(ip string, port, tlsPort int, certFP, token string) bool 
 	return false
 }
 
+type HeartbeatResponse struct {
+	Valid              bool   `json:"valid"`
+	LastClientActivity string `json:"last_client_activity"`
+	ServerTime         string `json:"server_time"`
+}
+
+// SendHeartbeat notifies the phone that this desktop client is still active.
+// It returns the server-reported time of the latest client activity.
+func SendHeartbeat(ip string, port int, token string) (time.Time, error) {
+	if ip == "" || token == "" {
+		return time.Time{}, fmt.Errorf("heartbeat requires an IP address and token")
+	}
+	if port <= 0 {
+		port = 8484
+	}
+	heartbeatURL := fmt.Sprintf("http://%s:%d/api/heartbeat", ip, port)
+	req, err := http.NewRequest(http.MethodPost, heartbeatURL, nil)
+	if err != nil {
+		return time.Time{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	httpClient := &http.Client{Timeout: 3000 * time.Millisecond}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return time.Time{}, fmt.Errorf("heartbeat failed with status %d", resp.StatusCode)
+	}
+
+	var payload HeartbeatResponse
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return time.Time{}, fmt.Errorf("failed to decode heartbeat response: %w", err)
+	}
+	if !payload.Valid || payload.LastClientActivity == "" {
+		return time.Time{}, fmt.Errorf("heartbeat rejected by server")
+	}
+	lastActivity, err := time.Parse(time.RFC3339, payload.LastClientActivity)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid heartbeat timestamp: %w", err)
+	}
+	return lastActivity, nil
+}
+
 type RemoteFileInfo struct {
 	RelPath string
 	IsDir   bool

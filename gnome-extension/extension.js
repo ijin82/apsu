@@ -514,7 +514,7 @@ class ApsuQuickToggle extends QuickSettings.QuickMenuToggle {
         super.destroy();
     }
 
-    updateState(active, phoneFound, phoneName, phoneIP, phonePort, isMounted, isPaired = false) {
+    updateState(active, phoneFound, phoneName, phoneIP, phonePort, isMounted, isPaired = false, connectionLost = false) {
         this.checked = active;
         const state = getQuickToggleState(
             active,
@@ -523,7 +523,8 @@ class ApsuQuickToggle extends QuickSettings.QuickMenuToggle {
             phoneIP,
             phonePort,
             isMounted,
-            isPaired
+            isPaired,
+            connectionLost
         );
         this.subtitle = state.subtitle;
         this._statusLabel.label.text = state.statusLabel;
@@ -966,6 +967,7 @@ export default class ApsuExtension extends Extension {
         const anyMounted = summary.anyMounted;
         const anyOnline = summary.anyOnline;
         const isAnySyncing = summary.anySyncing || (this._syncingDevices && this._syncingDevices.size > 0);
+        const connectionLost = !anyOnline && devices.some(d => Boolean(d.lastSeen));
         const primary = summary.primary;
 
         if (primary && primary.ip) {
@@ -982,7 +984,8 @@ export default class ApsuExtension extends Extension {
                 primary ? primary.ip : '',
                 primary ? primary.port : 8484,
                 anyMounted,
-                primary ? !!primary.isPaired : false
+                primary ? !!primary.isPaired : false,
+                connectionLost
             );
         }
 
@@ -993,7 +996,7 @@ export default class ApsuExtension extends Extension {
         if (!this._icon || !this._menuHeader) return;
 
         this._icon.style_class = 'system-status-icon';
-        const iconState = getIndicatorIconState({isSyncing: isAnySyncing, anyMounted, anyOnline});
+        const iconState = getIndicatorIconState({isSyncing: isAnySyncing, anyMounted, anyOnline, connectionLost});
         this._icon.icon_name = iconState.iconName;
         this._icon.add_style_class_name(iconState.styleClass);
 

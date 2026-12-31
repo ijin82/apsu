@@ -24,6 +24,7 @@ static jstring new_string_utf(JNIEnv* env, const char* chars) {
 */
 import "C"
 import (
+	"encoding/json"
 	"os"
 	"sync"
 	"unsafe"
@@ -126,6 +127,38 @@ func Java_io_github_ijin_apsu_ApsuBridge_isServerRunning(env *C.JNIEnv, clazz C.
 		return C.JNI_TRUE
 	}
 	return C.JNI_FALSE
+}
+
+//export Java_io_github_ijin_apsu_ApsuBridge_getStatusJSON
+func Java_io_github_ijin_apsu_ApsuBridge_getStatusJSON(env *C.JNIEnv, clazz C.jclass) C.jstring {
+	engineLock.Lock()
+	defer engineLock.Unlock()
+
+	if srv == nil {
+		return C.new_string_utf(env, nil)
+	}
+	data, err := json.Marshal(srv.Status())
+	if err != nil {
+		return C.new_string_utf(env, nil)
+	}
+	cStr := C.CString(string(data))
+	defer C.free(unsafe.Pointer(cStr))
+	return C.new_string_utf(env, cStr)
+}
+
+//export Java_io_github_ijin_apsu_ApsuBridge_refreshDiscovery
+func Java_io_github_ijin_apsu_ApsuBridge_refreshDiscovery(env *C.JNIEnv, clazz C.jclass) C.jboolean {
+	engineLock.Lock()
+	defer engineLock.Unlock()
+
+	if srv == nil || store == nil || broadcaster == nil || !srv.IsRunning() {
+		return C.JNI_FALSE
+	}
+	cfg := store.GetConfig()
+	if err := broadcaster.StartSecure(cfg.ServerName, srv.Port(), srv.TLSPort(), srv.CertFingerprint()); err != nil {
+		return C.JNI_FALSE
+	}
+	return C.JNI_TRUE
 }
 
 //export Java_io_github_ijin_apsu_ApsuBridge_generatePIN

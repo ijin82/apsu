@@ -63,12 +63,23 @@ export function getQuickToggleState(
     phoneIP,
     phonePort,
     isMounted,
-    isPaired = false
+    isPaired = false,
+    connectionLost = false
 ) {
     if (!active) {
         return {
             subtitle: 'Off',
             statusLabel: 'Daemon stopped',
+            pairAction: false,
+            mountAction: false,
+            openAction: false,
+            unmountAction: false,
+        };
+    }
+    if (connectionLost) {
+        return {
+            subtitle: 'Connection lost',
+            statusLabel: 'Desktop connection lost',
             pairAction: false,
             mountAction: false,
             openAction: false,
@@ -117,12 +128,15 @@ export function getQuickToggleState(
     };
 }
 
-export function getIndicatorIconState({isSyncing = false, anyMounted = false, anyOnline = false} = {}) {
+export function getIndicatorIconState({isSyncing = false, anyMounted = false, anyOnline = false, connectionLost = false} = {}) {
     if (isSyncing) {
         return {
             iconName: 'emblem-synchronizing-symbolic',
             styleClass: anyMounted ? 'apsu-indicator-mounted' : 'apsu-indicator-online',
         };
+    }
+    if (connectionLost) {
+        return {iconName: 'phone-symbolic', styleClass: 'apsu-indicator-offline'};
     }
     if (anyMounted) {
         return {iconName: 'drive-harddisk-symbolic', styleClass: 'apsu-indicator-mounted'};
@@ -144,6 +158,9 @@ export function getPanelHeaderText(devices = []) {
     if (list.some(device => device.isMounted)) {
         return 'apsu • Mounted';
     }
+    if (onlineCount === 0 && list.some(device => !device.isOnline && device.lastSeen)) {
+        return 'apsu • Connection lost';
+    }
     if (onlineCount > 0) {
         const anyPaired = list.some(device => device.isOnline && device.isPaired);
         return anyPaired ? 'apsu • Ready' : 'apsu • Pairing Required';
@@ -154,6 +171,9 @@ export function getPanelHeaderText(devices = []) {
 export function getDeviceStatusLabel(device) {
     if (!device || typeof device !== 'object') {
         return 'Offline';
+    }
+    if (!device.isOnline && device.connectionState === 'disconnected') {
+        return 'Connection lost';
     }
     if (device.isMounted) {
         return 'Mounted';

@@ -293,3 +293,86 @@ func TestGetLocalIPsReturnsOnlyNonLoopbackIPv4(t *testing.T) {
 		}
 	}
 }
+
+func TestClientConnected(t *testing.T) {
+	now := time.Now()
+	if clientConnected(time.Time{}, now) {
+		t.Fatal("zero activity must not be connected")
+	}
+	if !clientConnected(now.Add(-5*time.Second), now) {
+		t.Fatal("recent activity must be connected")
+	}
+	if clientConnected(now.Add(-ClientConnectedWindow-time.Second), now) {
+		t.Fatal("stale activity must not be connected")
+	}
+}
+
+func TestServerHeartbeatAndStatus(t *testing.T) {
+	_, pairingMgr, srv, _, _ := setupTestEnv(t)
+	if err := srv.Start(); err != nil {
+		t.Fatalf("failed to start server: %v", err)
+	}
+	defer srv.Stop()
+
+	baseURL := "http://127.0.0.1:" + httpPortString(srv.Port())
+	client := &http.Client{}
+
+	unauth, err := client.Post(baseURL+"/api/heartbeat", "application/json", nil)
+	if err != nil {
+		t.Fatalf("unauthenticated heartbeat failed: %v", err)
+	}
+	unauth.Body.Close()
+	if unauth.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated heartbeat status = %d, want 401", unauth.StatusCode)
+	}
+
+	pin, _ := pairingMgr.GeneratePIN()
+	token, err := pairingMgr.ValidatePINAndPair(pin, "Heartbeat-PC")
+	if err != nil {
+		t.Fatalf("pairing failed: %v", err)
+	}
+	req, _ := http.NewRequest(http.MethodPost, baseURL+"/api/heartbeat", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("heartbeat failed: %v", err)
+	}
+	var payload struct {
+		Valid              bool   `json:"valid"`
+		LastClientActivity string `json:"last_client_activity"`
+		ServerTime         string `json:"server_time"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		t.Fatalf("failed to decode heartbeat: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !payload.Valid || payload.LastClientActivity == "" || payload.ServerTime == "" {
+		t.Fatalf("heartbeat response = status=%d payload=%+v", resp.StatusCode, payload)
+	}
+	last, err := time.Parse(time.RFC3339, payload.LastClientActivity)
+	if err != nil {
+		t.Fatalf("invalid last_client_activity: %v", err)
+	}
+	if time.Since(last) > 5*time.Second {
+		t.Fatalf("last client activity is stale: %v", last)
+	}
+
+	status := srv.Status()
+	if !status.Running || status.Port != srv.Port() || status.TLSPort <= 0 || status.CertFingerprint == "" {
+		t.Fatalf("unexpected server status: %+v", status)
+	}
+	if !status.ClientConnected || status.LastClientActivity == "" {
+		t.Fatalf("heartbeat was not reflected in server status: %+v", status)
+	}
+
+	badReq, _ := http.NewRequest(http.MethodPost, baseURL+"/api/heartbeat", nil)
+	badReq.Header.Set("Authorization", "Bearer invalid-token")
+	badResp, err := client.Do(badReq)
+	if err != nil {
+		t.Fatalf("invalid heartbeat failed: %v", err)
+	}
+	badResp.Body.Close()
+	if badResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("invalid heartbeat status = %d, want 401", badResp.StatusCode)
+	}
+}

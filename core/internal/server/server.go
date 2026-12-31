@@ -29,9 +29,24 @@ type Server struct {
 	boundTLSPort    int
 	certFingerprint string
 
+	activityMu         sync.Mutex
+	lastClientActivity time.Time
+
 	rateMu     sync.Mutex
 	failedAuth map[string][]time.Time
 	failedPair map[string][]time.Time
+}
+
+const ClientConnectedWindow = 15 * time.Second
+
+// Status is the runtime status exposed to the Android UI through JNI.
+type Status struct {
+	Running            bool   `json:"running"`
+	Port               int    `json:"port"`
+	TLSPort            int    `json:"tls_port,omitempty"`
+	CertFingerprint    string `json:"cert_fingerprint,omitempty"`
+	LastClientActivity string `json:"last_client_activity,omitempty"`
+	ClientConnected    bool   `json:"client_connected"`
 }
 
 type PairRequest struct {
@@ -110,6 +125,7 @@ func (s *Server) Start() error {
 	// API endpoints
 	mux.HandleFunc("/api/info", s.handleInfo)
 	mux.HandleFunc("/api/auth/verify", s.handleAuthVerify)
+	mux.HandleFunc("/api/heartbeat", s.handleHeartbeat)
 	mux.HandleFunc("/api/pair", s.handlePair)
 	mux.HandleFunc("/api/folders", s.handleFoldersAPI)
 
@@ -207,6 +223,44 @@ func (s *Server) CertFingerprint() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.certFingerprint
+}
+
+func (s *Server) Status() Status {
+	s.mu.RLock()
+	running := s.running
+	port := s.boundPort
+	tlsPort := s.boundTLSPort
+	fingerprint := s.certFingerprint
+	s.mu.RUnlock()
+
+	last := s.lastClientActivityTime()
+	status := Status{
+		Running:         running,
+		Port:            port,
+		TLSPort:         tlsPort,
+		CertFingerprint: fingerprint,
+	}
+	if !last.IsZero() {
+		status.LastClientActivity = last.UTC().Format(time.RFC3339)
+		status.ClientConnected = clientConnected(last, time.Now())
+	}
+	return status
+}
+
+func (s *Server) lastClientActivityTime() time.Time {
+	s.activityMu.Lock()
+	defer s.activityMu.Unlock()
+	return s.lastClientActivity
+}
+
+func (s *Server) touchClientActivity() {
+	s.activityMu.Lock()
+	s.lastClientActivity = time.Now()
+	s.activityMu.Unlock()
+}
+
+func clientConnected(last, now time.Time) bool {
+	return !last.IsZero() && now.Sub(last) <= ClientConnectedWindow
 }
 
 func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
@@ -368,6 +422,7 @@ func (s *Server) authenticateRequest(r *http.Request) bool {
 
 	if hasCreds {
 		if providedToken != "" && s.pairingMgr.IsTokenValid(providedToken) {
+			s.touchClientActivity()
 			return true
 		}
 		// Invalid credentials explicitly supplied: record failed attempt towards rate limit
@@ -377,6 +432,25 @@ func (s *Server) authenticateRequest(r *http.Request) bool {
 
 	// No credentials supplied (challenge probe or anonymous ping): do not count as failed auth
 	return false
+}
+
+func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if !s.authenticateRequest(r) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"valid": false,
+			"error": "invalid or expired token",
+		})
+		return
+	}
+
+	last := s.lastClientActivityTime()
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"valid":                true,
+		"last_client_activity": last.UTC().Format(time.RFC3339),
+		"server_time":          time.Now().UTC().Format(time.RFC3339),
+	})
 }
 
 func (s *Server) handleAuthVerify(w http.ResponseWriter, r *http.Request) {

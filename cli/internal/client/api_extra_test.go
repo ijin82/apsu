@@ -453,3 +453,46 @@ func TestVerifyTokenFallbackStatusHandling(t *testing.T) {
 		})
 	}
 }
+
+func TestSendHeartbeat(t *testing.T) {
+	activity := time.Now().UTC().Truncate(time.Second)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/heartbeat" || r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"valid":true,"last_client_activity":"` + activity.Format(time.RFC3339) + `","server_time":"` + time.Now().UTC().Format(time.RFC3339) + `"}`))
+	}))
+	defer server.Close()
+	ip, port := serverAddress(t, server)
+
+	got, err := SendHeartbeat(ip, port, "token")
+	if err != nil {
+		t.Fatalf("SendHeartbeat() failed: %v", err)
+	}
+	if !got.Equal(activity) {
+		t.Fatalf("SendHeartbeat() = %v, want %v", got, activity)
+	}
+	if _, err := SendHeartbeat(ip, port, "bad-token"); err == nil || !strings.Contains(err.Error(), "status 401") {
+		t.Fatalf("unauthorized heartbeat error = %v", err)
+	}
+	if _, err := SendHeartbeat("", port, "token"); err == nil {
+		t.Fatal("SendHeartbeat() accepted an empty IP")
+	}
+	if _, err := SendHeartbeat(ip, port, ""); err == nil {
+		t.Fatal("SendHeartbeat() accepted an empty token")
+	}
+
+	malformed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"valid":true,"last_client_activity":"not-a-time"}`))
+	}))
+	defer malformed.Close()
+	mIP, mPort := serverAddress(t, malformed)
+	if _, err := SendHeartbeat(mIP, mPort, "token"); err == nil || !strings.Contains(err.Error(), "invalid heartbeat timestamp") {
+		t.Fatalf("malformed heartbeat error = %v", err)
+	}
+}

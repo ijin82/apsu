@@ -20,15 +20,17 @@ const (
 )
 
 type DeviceStatus struct {
-	Name           string   `json:"name"`
-	IP             string   `json:"ip"`
-	Port           int      `json:"port"`
-	IsOnline       bool     `json:"isOnline"`
-	IsMounted      bool     `json:"isMounted"`
-	IsPaired       bool     `json:"isPaired"`
-	HasSyncFolders bool     `json:"hasSyncFolders"`
-	SyncFolders    []string `json:"syncFolders,omitempty"`
-	IsSyncing      bool     `json:"isSyncing"`
+	Name            string   `json:"name"`
+	IP              string   `json:"ip"`
+	Port            int      `json:"port"`
+	IsOnline        bool     `json:"isOnline"`
+	IsMounted       bool     `json:"isMounted"`
+	IsPaired        bool     `json:"isPaired"`
+	HasSyncFolders  bool     `json:"hasSyncFolders"`
+	SyncFolders     []string `json:"syncFolders,omitempty"`
+	IsSyncing       bool     `json:"isSyncing"`
+	LastSeen        string   `json:"lastSeen,omitempty"`
+	ConnectionState string   `json:"connectionState,omitempty"`
 }
 
 type DaemonService struct {
@@ -46,6 +48,7 @@ type DaemonService struct {
 	syncingDevices  map[string]bool         // key: deviceName
 	manualUnmounted map[string]bool         // key: IP, remembers manual unmount for the active session
 	offlineFailures map[string]int          // key: IP, consecutive offline / ping failures before force-unmount
+	lastSeen        map[string]time.Time    // key: IP, last successful contact
 	stopChan        chan struct{}
 }
 
@@ -61,6 +64,7 @@ func NewDaemonService(conn *godbus.Conn) *DaemonService {
 		syncingDevices:  make(map[string]bool),
 		manualUnmounted: make(map[string]bool),
 		offlineFailures: make(map[string]int),
+		lastSeen:        make(map[string]time.Time),
 		stopChan:        make(chan struct{}),
 	}
 }
@@ -588,14 +592,15 @@ func (d *DaemonService) checkStatus() {
 		}
 
 		isPaired := false
-		if isMounted {
+		if token != "" {
 			isPaired = true
-		} else if token != "" {
-			isPaired = true
-			if client.VerifyToken(disc.IP, disc.Port, token) {
+			if d.verifyAndTouch(disc.IP, disc.Port, token) {
 				// Requirement 2: Token matched! Sync device name in config if changed
 				_ = keyring.UpdatePairedDevice(name, disc.IP, disc.Port, token)
 			}
+		}
+		if isMounted {
+			isPaired = true
 		}
 
 		var hasSyncFolders bool
@@ -650,13 +655,14 @@ func (d *DaemonService) checkStatus() {
 			}
 
 			isPaired := token != ""
-			if isMounted {
-				isPaired = true
-			} else if online && token != "" {
-				if client.VerifyToken(p.IP, p.Port, token) {
+			if online && token != "" {
+				if d.verifyAndTouch(p.IP, p.Port, token) {
 					// Requirement 2: Token matched! Sync device name in config if changed
 					_ = keyring.UpdatePairedDevice(name, p.IP, p.Port, token)
 				}
+			}
+			if isMounted {
+				isPaired = true
 			}
 
 			var hasSyncFolders bool
@@ -695,6 +701,21 @@ func (d *DaemonService) checkStatus() {
 
 	// Auto-mount paired devices that come online; auto-unmount devices that went offline
 	d.mu.Lock()
+	now := time.Now()
+	if d.lastSeen == nil {
+		d.lastSeen = make(map[string]time.Time)
+	}
+	for ip, dev := range newDevices {
+		if dev.IsOnline {
+			d.lastSeen[ip] = now
+		}
+		last := d.lastSeen[ip]
+		if !last.IsZero() {
+			dev.LastSeen = last.UTC().Format(time.RFC3339)
+		}
+		dev.ConnectionState = connectionState(dev.IsOnline, dev.IsPaired, last)
+		newDevices[ip] = dev
+	}
 	for ip, dev := range newDevices {
 		if dev.IsOnline {
 			d.offlineFailures[ip] = 0
@@ -776,6 +797,40 @@ func (d *DaemonService) checkStatus() {
 	if changed {
 		d.emitStatusChanged()
 	}
+}
+
+func connectionState(online, paired bool, lastSeen time.Time) string {
+	if online {
+		if paired {
+			return "connected"
+		}
+		return "pairing_required"
+	}
+	if !lastSeen.IsZero() {
+		return "disconnected"
+	}
+	return "unknown"
+}
+
+func (d *DaemonService) markLastSeen(ip string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.lastSeen == nil {
+		d.lastSeen = make(map[string]time.Time)
+	}
+	d.lastSeen[ip] = time.Now()
+}
+
+func (d *DaemonService) verifyAndTouch(ip string, port int, token string) bool {
+	if _, err := client.SendHeartbeat(ip, port, token); err == nil {
+		d.markLastSeen(ip)
+		return true
+	}
+	if client.VerifyToken(ip, port, token) {
+		d.markLastSeen(ip)
+		return true
+	}
+	return false
 }
 
 func (d *DaemonService) Stop() {

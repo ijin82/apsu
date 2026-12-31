@@ -294,6 +294,8 @@ fun ApsuMainScreen(
 
     var isRunning by remember { mutableStateOf(ApsuService.isRunning) }
     var currentIp by remember { mutableStateOf(getWifiIp()) }
+    var clientConnected by remember { mutableStateOf(false) }
+    var lastClientActivity by remember { mutableStateOf("") }
     var hasFullStoragePermission by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -427,7 +429,22 @@ fun ApsuMainScreen(
                 isIgnoringBatteryOptimizations = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true
             }
             currentIp = getWifiIp()
-            isRunning = ApsuService.isRunning
+            val runtimeStatus = ApsuRuntimeStatus.parse(
+                try {
+                    ApsuBridge.getStatusJSON()
+                } catch (e: Exception) {
+                    null
+                }
+            )
+            if (runtimeStatus != null) {
+                isRunning = runtimeStatus.running
+                clientConnected = runtimeStatus.clientConnected
+                lastClientActivity = runtimeStatus.lastClientActivity
+            } else {
+                isRunning = ApsuService.isRunning
+                clientConnected = false
+                lastClientActivity = ""
+            }
             readConfig()
             delay(2000)
         }
@@ -578,6 +595,25 @@ fun ApsuMainScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 14.sp
                         )
+
+                        if (isRunning) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(
+                                    if (clientConnected) R.string.server_desktop_connected else R.string.server_desktop_waiting
+                                ),
+                                color = if (clientConnected) Color(0xFF2ECC71) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            if (!clientConnected && lastClientActivity.isNotBlank()) {
+                                Text(
+                                    text = stringResource(R.string.server_last_client_activity, lastClientActivity),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
 
                         Spacer(modifier = Modifier.height(16.dp))
                         Row(modifier = Modifier.fillMaxWidth()) {

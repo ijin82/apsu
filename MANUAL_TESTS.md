@@ -283,15 +283,25 @@ that work is done.
   files to be mass-deleted.
 
 ### BUG-2 — Background Connection and Disconnect Visibility
+- [ ] Collect the root-cause evidence: `adb logcat` for `ApsuService`/`ApsuNative`,
+  `adb shell dumpsys activity services io.github.ijin.apsu`, and network/Wi-Fi state
+  before and after switching apps, locking the screen, and waiting.
 - [ ] Start the Android server, switch to another app, wait at least 10 minutes
   (including screen lock), then verify the desktop still discovers/mounts the phone
   and can transfer a file.
 - [ ] While the server is running in the background, check the ongoing notification
   remains present and accurately reflects running state.
+- [ ] Remove the app from Android's recent-apps list (task removal); the foreground
+  service/server should remain alive.
 - [ ] Switch Wi-Fi networks / toggle Wi-Fi off and on; verify the connection
-  recovers automatically (or the app clearly reports that it is lost).
+  recovers automatically (mDNS refresh) or the app clearly reports that it is lost.
+- [ ] Android server card: shows `Desktop connected` while the desktop daemon is
+  heartbeating; after the desktop daemon stops, it shows the waiting state and the
+  last desktop activity timestamp.
 - [ ] While the phone is unreachable (Wi-Fi off, app stopped, phone asleep), verify
   the desktop shows disconnected/connection-lost state, not a healthy idle state.
+- [ ] While a device is still mounted but the phone becomes unreachable, verify the
+  GNOME indicator/menu shows `Connection lost` rather than a healthy `Mounted` state.
 - [ ] While the desktop is unreachable/closed, verify the phone shows the
   corresponding connection/last-seen state.
 - [ ] Stop and restart the server, force-stop/relaunch the app, and verify the

@@ -6,6 +6,9 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -19,6 +22,8 @@ class ApsuService : Service() {
     private var wifiLock: WifiManager.WifiLock? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     companion object {
         const val CHANNEL_ID = "apsu_service_channel"
@@ -55,6 +60,7 @@ class ApsuService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        registerNetworkCallback()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -77,7 +83,7 @@ class ApsuService : Service() {
 
     private fun acquireLocks() {
         try {
-            if (wakeLock == null) {
+            if (wakeLock == null || wakeLock?.isHeld == false) {
                 val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
                 wakeLock = powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Apsu:ServerWakeLock")?.apply {
                     setReferenceCounted(false)
@@ -85,7 +91,7 @@ class ApsuService : Service() {
                 }
             }
             val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            if (wifiLock == null) {
+            if (wifiLock == null || wifiLock?.isHeld == false) {
                 val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     WifiManager.WIFI_MODE_FULL_LOW_LATENCY
                 } else {
@@ -96,7 +102,7 @@ class ApsuService : Service() {
                     acquire()
                 }
             }
-            if (multicastLock == null) {
+            if (multicastLock == null || multicastLock?.isHeld == false) {
                 multicastLock = wifiManager?.createMulticastLock("Apsu:MulticastLock")?.apply {
                     setReferenceCounted(false)
                     acquire()
@@ -105,6 +111,44 @@ class ApsuService : Service() {
         } catch (e: Exception) {
             android.util.Log.w("ApsuService", "Failed to acquire locks: ${e.message}")
         }
+    }
+
+    private fun registerNetworkCallback() {
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            connectivityManager = cm
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    android.util.Log.i("ApsuService", "Network available; refreshing server discovery")
+                    serviceScope.launch {
+                        try {
+                            if (ApsuBridge.isServerRunning()) {
+                                ApsuBridge.refreshDiscovery()
+                            }
+                        } catch (e: Exception) {
+                            android.util.Log.w("ApsuService", "Failed to refresh discovery: ${e.message}")
+                        }
+                        acquireLocks()
+                    }
+                }
+            }
+            networkCallback = callback
+            cm.registerNetworkCallback(NetworkRequest.Builder().build(), callback)
+        } catch (e: Exception) {
+            android.util.Log.w("ApsuService", "Failed to register network callback: ${e.message}")
+        }
+    }
+
+    private fun unregisterNetworkCallback() {
+        try {
+            networkCallback?.let { callback ->
+                connectivityManager?.unregisterNetworkCallback(callback)
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("ApsuService", "Failed to unregister network callback: ${e.message}")
+        }
+        networkCallback = null
+        connectivityManager = null
     }
 
     private fun releaseLocks() {
@@ -168,10 +212,16 @@ class ApsuService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterNetworkCallback()
         stopKeepAlive()
         releaseLocks()
         ApsuBridge.stopServer()
         super.onDestroy()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        android.util.Log.i("ApsuService", "Task removed; keeping foreground server running")
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

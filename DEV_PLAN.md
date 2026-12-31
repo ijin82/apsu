@@ -50,13 +50,13 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–6, 8, and 13:
+Updated after Iterations 1–6, 8, 9, and 13:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
-| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 87.4%; auth 94.4%, server 87.8%, storage 93.1%, discovery 95.8%, cmd/server 33.3% |
-| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 70.4%; client 89.1%, dbus 39.9%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 85.8%, cmd/apsu 21.1% |
-| `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug` | `ApsuConfigCodecTest`, `FolderPolicyTest` (15 JVM tests) | coverage not measured yet (JaCoCo planned) |
+| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 87.9%; auth 94.4%, server 88.4%, storage 93.1%, discovery 95.8%, cmd/server 33.3% |
+| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 70.1%; client 88.2%, dbus 40.6%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 85.8%, cmd/apsu 21.1% |
+| `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest` (18 JVM tests) | coverage not measured yet (JaCoCo planned) |
 | `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests | `helpers.test.mjs` (11 Node tests) | coverage not measured yet (Node coverage planned) |
 | `scripts/` | Bash | None | 0% automated |
 
@@ -68,11 +68,14 @@ Known gaps:
 
 - All Go packages now have automated tests; Go `main`/signal handling and live
   D-Bus/systemd/GVfs/network scenarios are verified manually.
-- Android UI, SAF, foreground-service lifecycle, and JNI remain manual; pure config
-  and folder-policy logic is now covered by JVM unit tests.
+- Android UI, SAF, foreground-service lifecycle, and JNI remain manual; pure config,
+  folder-policy, and runtime-status logic is now covered by JVM unit tests.
 - GNOME Shell UI, D-Bus integration, dialogs, and version compatibility remain
   manual; pure extension logic is now covered by Node tests.
 - The CI workflow has not yet run remotely; first push/PR verification is pending.
+- BUG-2's background-disconnection root cause has not yet been reproduced/confirmed
+  on a physical device; foreground hardening is implemented but device validation is
+  pending.
 - Default CLI/Android version strings (`1.4.1`) do not match the latest git tag
   (`v1.5.1`), though release scripts override versions at build time; this needs a
   deliberate policy/audit before any version bump.
@@ -104,9 +107,9 @@ Initial targets (to be revisited after Iterations 2–5 establish the real basel
 
 | Component | Measurement | Current baseline | Initial target |
 |---|---|---|---|
-| `core/` | `go test -cover` | total 87.4%; auth 94.4%, server 87.8%, storage 93.1%, discovery 95.8%, cmd/server 33.3% | overall ≥70%; auth ≥90%; server ≥80%; storage ≥80%; discovery/cmd logic covered |
-| `cli/` | `go test -cover` | total 70.4%; client 89.1%, dbus 39.9%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 85.8%, cmd/apsu 21.1% | overall ≥60%; sync ≥80%; keyring ≥75%; client/mount ≥60%; dbus/discovery/cmd >0% |
-| `android/` | JUnit (JaCoCo added in Iteration 12) | 15 JVM tests; coverage not measured yet | pure Kotlin logic ≥70%; UI/device flows manual |
+| `core/` | `go test -cover` | total 87.9%; auth 94.4%, server 88.4%, storage 93.1%, discovery 95.8%, cmd/server 33.3% | overall ≥70%; auth ≥90%; server ≥80%; storage ≥80%; discovery/cmd logic covered |
+| `cli/` | `go test -cover` | total 70.1%; client 88.2%, dbus 40.6%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 85.8%, cmd/apsu 21.1% | overall ≥60%; sync ≥80%; keyring ≥75%; client/mount ≥60%; dbus/discovery/cmd >0% |
+| `android/` | JUnit (JaCoCo added in Iteration 12) | 18 JVM tests; coverage not measured yet | pure Kotlin logic ≥70%; UI/device flows manual |
 | `gnome-extension/` | Node test runner (coverage in Iteration 12) | 11 helper tests; coverage not measured yet | extracted helper modules ≥70%; Shell UI manual |
 | `scripts/` | shellcheck + script tests (to be added) | 0% | critical argument/path-safety logic tested; destructive paths dry-run |
 
@@ -156,7 +159,7 @@ Coordination notes:
 - [x] **Iteration 6** — Unified test runner and CI quality gate (remote CI verification pending).
 - [ ] **Iteration 7** — Cross-component manual verification pass (device + GNOME 45–48).
 - [x] **Iteration 8** — Sync sources through symlinked folders (BUG-1, manual verification pending).
-- [ ] **Iteration 9** — Persistent Android background connection and disconnect visibility (BUG-2).
+- [x] **Iteration 9** — Persistent Android background connection and disconnect visibility (BUG-2, device verification pending).
 - [ ] **Iteration 10** — Live sync progress on the phone (BUG-3).
 - [ ] **Iteration 11** — Sync session history/log visibility (BUG-4).
 - [ ] **Iteration 12** — Broadened automated coverage, fuzz/race tests, and coverage reporting.
@@ -460,7 +463,7 @@ must be handled according to an explicit, tested policy.
 
 ---
 
-## Iteration 9 — Persistent Android Background Connection & Disconnect Visibility (BUG-2, Planned)
+## Iteration 9 — Persistent Android Background Connection & Disconnect Visibility (BUG-2, Implemented; device root-cause verification pending)
 
 **Goal:** Starting the Apsu server on the phone keeps the connection usable while
 Apsu is in the background (another app, screen off, normal Doze/battery settings),
@@ -489,37 +492,47 @@ and both sides visibly report loss of connection if it does happen.
 - [ ] Test with battery optimization on/off, screen off, Wi-Fi vs hotspot, and at
   least one affected OEM/Android version.
 
-**Changes (after root cause is known):**
+These investigation items remain pending because no physical device is connected in
+this environment; the hardening below is implemented without claiming a confirmed
+root cause.
 
-- [ ] Harden foreground-service lifecycle: correct foreground service type and
-  persistent notification, notification-permission handling, `START_STICKY` restart
-  path reinitializing the server, safe `onTaskRemoved` behavior, and not stopping a
-  healthy server on incidental lifecycle callbacks.
-- [ ] Re-acquire/revalidate locks and re-register network listeners/mDNS on
-  `ConnectivityManager` network changes and IP changes; ensure the Go listener is
-  restarted/rebound if the interface disappears.
-- [ ] Add a heartbeat/liveness mechanism between desktop and phone (initial design:
-  authenticated status/heartbeat endpoint served by the Go core, with the desktop
-  daemon/CLI and extension tracking last-seen time). The phone must know when a
-  desktop/sync client was last active; the desktop must show `connected`,
-  `disconnected`, or `connection lost` rather than an idle state.
-- [ ] Show explicit connection status and last error/time in the Android UI and in
-  the GNOME indicator/CLI status output.
-- [ ] Keep Android-side and Go-side status periodic work out of the UI thread and
-  respect battery/Doze constraints as much as Android allows.
-- [ ] Add unit tests for pure reconnect/status/last-seen logic in Go and Kotlin;
-  document physical-device checks in `MANUAL_TESTS.md`.
-- [ ] Add a regression test for the disconnect-visibility logic (state transitions
-  based on heartbeat/last-seen data) at the pure-logic level before wiring it to
-  the UI.
+**Changes:**
+
+- [x] Harden the foreground service: keep `START_STICKY`, add safe `onTaskRemoved`
+  behavior, re-acquire expired wake/Wi-Fi/multicast locks, and register a
+  `ConnectivityManager.NetworkCallback` that refreshes discovery/locks when a
+  network becomes available.
+- [x] Add `ApsuBridge.refreshDiscovery` (JNI) so Android can re-register mDNS after
+  network changes; existing foreground-service types/notifications remain in place.
+- [x] Add authenticated `/api/heartbeat` in the Go core, track last authenticated
+  client activity, and expose runtime status through `Server.Status()` and JNI
+  `getStatusJSON` (`running`, port, TLS metadata, `last_client_activity`,
+  `client_connected`).
+- [x] Add `client.SendHeartbeat`; the daemon now sends heartbeats during status
+  polling, tracks `lastSeen` per device, and adds `lastSeen`/`connectionState` to
+  the device JSON. Discovery/last-seen state distinguishes `connected`,
+  `pairing_required`, `disconnected`, and `unknown`.
+- [x] Show desktop connection status and last desktop activity in the Android
+  server card (`Desktop connected` / `Waiting for desktop connection`).
+- [x] GNOME helpers/extension now render `Connection lost` for known offline
+  devices (including the stale mounted case) instead of `Mounted`/`Offline`, and use
+  the offline indicator style for that state.
+- [x] Add automated tests: core heartbeat/status and connected-window logic; client
+  heartbeat success/error parsing; daemon connection-state/heartbeat; Android
+  runtime-status parsing; Node connection-lost state. Physical-device checks remain
+  in `MANUAL_TESTS.md`.
+- [x] Background polling/network callbacks run off the UI thread via existing
+  coroutine/daemon polling paths.
 
 **Verification:**
 
-- [ ] `cd core && go test -race ./...`, `cd cli && go test -race ./...`, and Android
+- [x] `cd core && go test -race ./...`, `cd cli && go test -race ./...`, and Android
   unit tests pass.
-- [ ] Manual: start server, switch to another app, wait at least 10 minutes, verify
+- [ ] Manual/device: collect the investigation logs and confirm the root cause.
+- [ ] Manual/device: start server, switch to another app, wait at least 10 minutes,
+  verify
   the desktop still sees/mounts the device and the phone still reports connected.
-- [ ] Manual: repeat with screen locked and with Wi-Fi toggled; verify disconnect
+- [ ] Manual/device: repeat with screen locked and with Wi-Fi toggled; verify disconnect
   becomes visible on both sides and recovers automatically.
 
 ---

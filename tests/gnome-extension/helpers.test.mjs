@@ -119,6 +119,11 @@ test('getQuickToggleState selects labels and action visibility', () => {
     assert.equal(searching.subtitle, 'Searching...');
     assert.equal(searching.statusLabel, 'Searching for phone on Wi-Fi...');
     assert.equal(searching.pairAction, false);
+
+    const lost = getQuickToggleState(true, false, '', '', 8484, false, false, true);
+    assert.equal(lost.subtitle, 'Connection lost');
+    assert.equal(lost.statusLabel, 'Desktop connection lost');
+    assert.equal(lost.mountAction, false);
 });
 
 test('getIndicatorIconState maps state to icon and style class', () => {
@@ -139,6 +144,10 @@ test('getIndicatorIconState maps state to icon and style class', () => {
         {iconName: 'phone-symbolic', styleClass: 'apsu-indicator-online'}
     );
     assert.deepEqual(
+        getIndicatorIconState({anyMounted: true, anyOnline: false, connectionLost: true}),
+        {iconName: 'phone-symbolic', styleClass: 'apsu-indicator-offline'}
+    );
+    assert.deepEqual(
         getIndicatorIconState(),
         {iconName: 'phone-symbolic', styleClass: 'apsu-indicator-offline'}
     );
@@ -152,6 +161,10 @@ test('getPanelHeaderText summarizes device state', () => {
     assert.equal(getPanelHeaderText([{isMounted: true}]), 'apsu • Mounted');
     assert.equal(getPanelHeaderText([{isOnline: true, isPaired: true}]), 'apsu • Ready');
     assert.equal(getPanelHeaderText([{isOnline: true, isPaired: false}]), 'apsu • Pairing Required');
+    assert.equal(
+        getPanelHeaderText([{isOnline: false, lastSeen: '2026-01-02T03:04:05Z'}]),
+        'apsu • Connection lost'
+    );
     assert.equal(getPanelHeaderText([]), 'apsu • Searching Wi-Fi...');
 });
 
@@ -160,6 +173,10 @@ test('device labels, headers, and sync state are derived consistently', () => {
     assert.equal(getDeviceStatusLabel({isOnline: true, isPaired: true}), 'Ready');
     assert.equal(getDeviceStatusLabel({isOnline: true, isPaired: false}), 'Unpaired');
     assert.equal(getDeviceStatusLabel({isOnline: false}), 'Offline');
+    assert.equal(
+        getDeviceStatusLabel({isOnline: false, isMounted: true, connectionState: 'disconnected'}),
+        'Connection lost'
+    );
     assert.equal(getDeviceStatusLabel(null), 'Offline');
     assert.equal(
         getDeviceHeaderTitle({name: 'Phone', ip: '192.168.1.5', isOnline: true, isPaired: true}),
