@@ -21,6 +21,11 @@ type DiscoveredDevice struct {
 	Txt  map[string]string `json:"txt"`
 }
 
+var (
+	scanMDNSFunc    = scanMDNS
+	scanSubnetsFunc = scanSubnets
+)
+
 // Scan performs parallel mDNS and subnet discovery, returning immediately upon finding devices
 func Scan(timeout time.Duration) ([]DiscoveredDevice, error) {
 	deviceFound := make(chan DiscoveredDevice, 32)
@@ -33,14 +38,14 @@ func Scan(timeout time.Duration) ([]DiscoveredDevice, error) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		scanMDNS(ctx, deviceFound)
+		scanMDNSFunc(ctx, deviceFound)
 	}()
 
 	// 2. Fast Subnet Scan
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		scanSubnets(ctx, 8484, deviceFound)
+		scanSubnetsFunc(ctx, 8484, deviceFound)
 	}()
 
 	// Wait in background and close channel
@@ -99,13 +104,7 @@ func scanMDNS(ctx context.Context, out chan<- DiscoveredDevice) {
 				Name: entry.Instance,
 				Host: entry.HostName,
 				Port: entry.Port,
-				Txt:  make(map[string]string),
-			}
-			for _, t := range entry.Text {
-				parts := strings.SplitN(t, "=", 2)
-				if len(parts) == 2 {
-					dev.Txt[parts[0]] = parts[1]
-				}
+				Txt:  parseTXTRecords(entry.Text),
 			}
 			if len(entry.AddrIPv4) > 0 {
 				dev.IP = entry.AddrIPv4[0].String()
@@ -121,6 +120,17 @@ func scanMDNS(ctx context.Context, out chan<- DiscoveredDevice) {
 	}()
 
 	_ = resolver.Browse(ctx, "_apsu._tcp", "local.", entries)
+}
+
+func parseTXTRecords(records []string) map[string]string {
+	result := make(map[string]string)
+	for _, record := range records {
+		parts := strings.SplitN(record, "=", 2)
+		if len(parts) == 2 {
+			result[parts[0]] = parts[1]
+		}
+	}
+	return result
 }
 
 func scanSubnets(ctx context.Context, port int, out chan<- DiscoveredDevice) {
@@ -148,60 +158,70 @@ func scanSubnets(ctx context.Context, port int, out chan<- DiscoveredDevice) {
 				defer wg.Done()
 				defer func() { <-semaphore }()
 
-				addr := fmt.Sprintf("%s:%d", targetIP, port)
-				dialer := net.Dialer{Timeout: 600 * time.Millisecond}
-				conn, err := dialer.DialContext(ctx, "tcp", addr)
-				if err != nil {
+				dev, ok := probeApsuHost(ctx, targetIP, port)
+				if !ok {
 					return
 				}
-				_ = conn.Close()
-
-				// Fast HTTP probe
-				client := &http.Client{Timeout: 800 * time.Millisecond}
-				req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("http://%s:%d/", targetIP, port), nil)
-				if err != nil {
-					return
-				}
-				resp, err := client.Do(req)
-				if err != nil {
-					return
-				}
-				defer resp.Body.Close()
-
-				authHeader := resp.Header.Get("Www-Authenticate")
-				if resp.StatusCode == http.StatusUnauthorized && strings.Contains(authHeader, `realm="Apsu"`) {
-					deviceName := "Apsu Android"
-
-					// Try to fetch custom name configured on phone from /api/info
-					infoReq, infoErr := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("http://%s:%d/api/info", targetIP, port), nil)
-					if infoErr == nil {
-						if infoResp, err := client.Do(infoReq); err == nil {
-							var info struct {
-								Name string `json:"name"`
-							}
-							if json.NewDecoder(infoResp.Body).Decode(&info) == nil && info.Name != "" {
-								deviceName = info.Name
-							}
-							infoResp.Body.Close()
-						}
-					}
-
-					dev := DiscoveredDevice{
-						Name: deviceName,
-						Host: targetIP,
-						IP:   targetIP,
-						Port: port,
-					}
-					select {
-					case out <- dev:
-					case <-ctx.Done():
-					}
+				select {
+				case out <- dev:
+				case <-ctx.Done():
 				}
 			}(ip)
 		}
 	}
 
 	wg.Wait()
+}
+
+func probeApsuHost(ctx context.Context, targetIP string, port int) (DiscoveredDevice, bool) {
+	addr := fmt.Sprintf("%s:%d", targetIP, port)
+	dialer := net.Dialer{Timeout: 600 * time.Millisecond}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return DiscoveredDevice{}, false
+	}
+	_ = conn.Close()
+
+	client := &http.Client{Timeout: 800 * time.Millisecond}
+	req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("http://%s:%d/", targetIP, port), nil)
+	if err != nil {
+		return DiscoveredDevice{}, false
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return DiscoveredDevice{}, false
+	}
+	defer resp.Body.Close()
+
+	if !isApsuChallenge(resp) {
+		return DiscoveredDevice{}, false
+	}
+
+	deviceName := "Apsu Android"
+	infoReq, infoErr := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("http://%s:%d/api/info", targetIP, port), nil)
+	if infoErr == nil {
+		if infoResp, err := client.Do(infoReq); err == nil {
+			var info struct {
+				Name string `json:"name"`
+			}
+			if json.NewDecoder(infoResp.Body).Decode(&info) == nil && info.Name != "" {
+				deviceName = info.Name
+			}
+			infoResp.Body.Close()
+		}
+	}
+
+	return DiscoveredDevice{
+		Name: deviceName,
+		Host: targetIP,
+		IP:   targetIP,
+		Port: port,
+	}, true
+}
+
+func isApsuChallenge(resp *http.Response) bool {
+	return resp.StatusCode == http.StatusUnauthorized &&
+		strings.Contains(resp.Header.Get("Www-Authenticate"), `realm="Apsu"`)
 }
 
 func getLocalSubnetPrefixes() []string {

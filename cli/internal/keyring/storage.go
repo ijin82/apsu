@@ -101,6 +101,9 @@ func loadConfigLocked() (Config, error) {
 		if cfg.Tokens == nil {
 			cfg.Tokens = make(map[string]string)
 		}
+		if cfg.SyncMappings == nil {
+			cfg.SyncMappings = make(map[string]map[string]string)
+		}
 		return cfg, err
 	}
 
@@ -110,6 +113,9 @@ func loadConfigLocked() (Config, error) {
 	}
 	if cfg.Tokens == nil {
 		cfg.Tokens = make(map[string]string)
+	}
+	if cfg.SyncMappings == nil {
+		cfg.SyncMappings = make(map[string]map[string]string)
 	}
 	return cfg, err
 }

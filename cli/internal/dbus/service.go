@@ -6,12 +6,12 @@ import (
 	"sync"
 	"time"
 
-	godbus "github.com/godbus/dbus/v5"
 	"apsu/cli/internal/client"
 	"apsu/cli/internal/discovery"
 	"apsu/cli/internal/keyring"
 	"apsu/cli/internal/mount"
 	apsusync "apsu/cli/internal/sync"
+	godbus "github.com/godbus/dbus/v5"
 )
 
 const (
@@ -805,4 +805,3 @@ func (d *DaemonService) Stop() {
 		_ = d.mounter.Unmount(m.ip, m.port)
 	}
 }
-

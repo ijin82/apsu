@@ -46,20 +46,20 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–2:
+Updated after Iterations 1–3:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
 | `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 87.5%; auth 92.0%, server 87.8%, storage 93.8%, discovery 95.8%, cmd/server 33.3% |
-| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/keyring`, `internal/mount`, `internal/sync` | client 15.1%, keyring 70.5%, mount 22.2%, sync 69.8% |
+| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 70.1%; client 89.1%, dbus 39.9%, discovery 63.9%, keyring 79.5%, mount 91.9%, sync 87.5%, cmd/apsu 21.1% |
 | `android/` | Gradle/Kotlin + Compose; `assembleDebug` | None (no `src/test` or `src/androidTest` sources; no unit-test dependencies declared) | 0% automated |
 | `gnome-extension/` | GJS; `package_gnome_extension.sh` | None | 0% automated |
 | `scripts/` | Bash | None | 0% automated |
 
 Known gaps:
 
-- Go packages without tests: `cli/internal/dbus`, `cli/internal/discovery`,
-  `cli/cmd/apsu`. Core `main`/signal handling is verified manually.
+- All Go packages now have automated tests; Go `main`/signal handling and live
+  D-Bus/systemd/GVfs/network scenarios are verified manually.
 - Android config parsing/serialization and folder-validation logic is embedded in
   `MainActivity` composable code, which makes unit testing difficult.
 - GNOME extension logic is monolithic in `extension.js`; pure helpers are not
@@ -98,7 +98,7 @@ Initial targets (to be revisited after Iterations 2–5 establish the real basel
 | Component | Measurement | Current baseline | Initial target |
 |---|---|---|---|
 | `core/` | `go test -cover` | total 87.5%; auth 92.0%, server 87.8%, storage 93.8%, discovery 95.8%, cmd/server 33.3% | overall ≥70%; auth ≥90%; server ≥80%; storage ≥80%; discovery/cmd logic covered |
-| `cli/` | `go test -cover` | client 15.1%, keyring 70.5%, mount 22.2%, sync 69.8%; dbus, discovery, cmd 0% | overall ≥60%; sync ≥80%; keyring ≥75%; client/mount ≥60%; dbus/discovery/cmd >0% |
+| `cli/` | `go test -cover` | total 70.1%; client 89.1%, dbus 39.9%, discovery 63.9%, keyring 79.5%, mount 91.9%, sync 87.5%, cmd/apsu 21.1% | overall ≥60%; sync ≥80%; keyring ≥75%; client/mount ≥60%; dbus/discovery/cmd >0% |
 | `android/` | JUnit + JaCoCo (to be added) | 0% (no unit tests) | pure Kotlin logic ≥70%; UI/device flows manual |
 | `gnome-extension/` | Node test runner coverage (to be added) | 0% (no tests) | extracted helper modules ≥70%; Shell UI manual |
 | `scripts/` | shellcheck + script tests (to be added) | 0% | critical argument/path-safety logic tested; destructive paths dry-run |
@@ -143,7 +143,7 @@ Coordination notes:
 - [x] **Iteration 0** — Foundation: `AGENTS.md`, `DEV_PLAN.md`, `MANUAL_TESTS.md`, language and testing policies.
 - [x] **Iteration 1** — English-only source audit and cleanup (manual verification pending).
 - [x] **Iteration 2** — Core (`core/`) automated test coverage (manual verification pending).
-- [ ] **Iteration 3** — CLI/daemon (`cli/`) automated test coverage.
+- [x] **Iteration 3** — CLI/daemon (`cli/`) automated test coverage (manual verification pending).
 - [ ] **Iteration 4** — Android unit-test foundation and pure-logic extraction.
 - [ ] **Iteration 5** — GNOME extension testability.
 - [ ] **Iteration 6** — Unified test runner and CI quality gate.
@@ -254,26 +254,45 @@ changing user-facing localization content.
 
 ---
 
-## Iteration 3 — CLI/Daemon (`cli/`) Automated Test Coverage (Planned)
+## Iteration 3 — CLI/Daemon (`cli/`) Automated Test Coverage (Implemented; manual verification pending)
 
 **Goal:** Cover the CLI-to-daemon boundary and client behavior.
 
 **Changes:**
 
-- [ ] Expand `cli/internal/client` tests: request construction, auth headers,
-  error/response handling, config migration paths.
-- [ ] Add `cli/internal/dbus` tests using fakes/mocks for D-Bus calls where feasible,
-  or extract pure mapping/JSON helpers into testable functions.
-- [ ] Add `cli/internal/discovery` tests for parsing/branching logic that does not
-  require a live network.
-- [ ] Add `cli/cmd/apsu` tests for argument parsing and helper functions.
-- [ ] Extend mount/sync tests for error and edge paths.
-- [ ] Document live D-Bus/systemd/GVfs scenarios in `MANUAL_TESTS.md`.
+- [x] Expand `cli/internal/client` tests: `PairSecure`/`Pair`, `/api/info` and
+  `FetchServerName`, TLS certificate pinning, WebDAV tree parsing, upload/delete/
+  MKCOL, request headers/paths, HTTP errors, and token-verification fallback status
+  handling.
+- [x] Fixed a `VerifyToken` fallback defect: it previously treated any response
+  other than 401/403 (including 500) as a valid token. It now accepts only explicit
+  success statuses (200/207) and falls through to the next probe otherwise.
+- [x] Add `cli/internal/dbus` tests using a fake mounter and local HTTP stubs:
+  status/JSON, mapping validation and batch updates, unmount/open/pair/mount,
+  `GetSyncFolders`, sync validation/duplicate protection, and `Stop`.
+- [x] Add `cli/internal/discovery` tests: injected Scan seams, deduplication, empty
+  IP filtering, TXT parsing, subnet prefix validation, Apsu challenge matching, and
+  local HTTP host probing.
+- [x] Add `cli/cmd/apsu` tests: command/flag tree, version, systemd unit template,
+  service path, invalid PIN/`--map`/`--list`/no-device branches without network.
+- [x] Extend `cli/internal/mount` tests with fake `PATH` commands for Linux, macOS,
+  and Windows mount/unmount/status/open/error paths.
+- [x] Extend `cli/internal/sync` tests: no sync folders, invalid/skipped mappings,
+  fetch-info failure, file updates, upload/delete/directory errors, connection loss,
+  mass-deletion guard, and logger formatting/write errors.
+- [x] Extend `cli/internal/keyring` tests: legacy `qsync` config migration, malformed
+  JSON, batch mappings and preservation, TLS device fields, and normalized maps.
+  `loadConfigLocked` now initializes `SyncMappings` when absent, consistent with the
+  other maps.
+- [x] Document live D-Bus/systemd/GVfs/network scenarios in `MANUAL_TESTS.md`.
 
 **Verification:**
 
-- [ ] `cd cli && gofmt -l . && go vet ./... && go test -race ./...` passes.
-- [ ] Manual checks cover daemon start/stop, service commands, and real mounts.
+- [x] `cd cli && gofmt -l . && go vet ./... && go test -race ./...` passes.
+- [x] Coverage meets the recorded targets: total 70.1%; client 89.1%, dbus 39.9%,
+  discovery 63.9%, keyring 79.5%, mount 91.9%, sync 87.5%, cmd/apsu 21.1%.
+- [ ] Manual checks cover real daemon/mDNS discovery, pair/verify, service commands,
+  and live GVfs mounts.
 
 ---
 

@@ -1,0 +1,207 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"apsu/cli/internal/keyring"
+)
+
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	old := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("failed to create pipe: %v", err)
+	}
+	os.Stdout = w
+	defer func() {
+		os.Stdout = old
+		_ = r.Close()
+	}()
+
+	fn()
+	_ = w.Close()
+	os.Stdout = old
+	data, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatalf("failed to read captured stdout: %v", err)
+	}
+	return string(data)
+}
+
+func TestCommandTreeAndFlags(t *testing.T) {
+	names := make(map[string]bool)
+	for _, cmd := range rootCmd.Commands() {
+		names[cmd.Name()] = true
+	}
+	for _, want := range []string{"scan", "pair", "mount", "unmount", "status", "sync", "daemon", "service", "version"} {
+		if !names[want] {
+			t.Fatalf("root command is missing %q", want)
+		}
+	}
+
+	for _, flag := range []string{"ip", "port", "pin"} {
+		if pairCmd.Flags().Lookup(flag) == nil {
+			t.Fatalf("pair command is missing --%s", flag)
+		}
+	}
+	if mountCmd.Flags().Lookup("open") == nil {
+		t.Fatal("mount command is missing --open")
+	}
+	for _, flag := range []string{"list", "map"} {
+		if syncCmd.Flags().Lookup(flag) == nil {
+			t.Fatalf("sync command is missing --%s", flag)
+		}
+	}
+
+	serviceNames := make(map[string]bool)
+	for _, cmd := range serviceCmd.Commands() {
+		serviceNames[cmd.Name()] = true
+	}
+	for _, want := range []string{"install", "uninstall", "start", "stop", "restart", "status"} {
+		if !serviceNames[want] {
+			t.Fatalf("service command is missing %q", want)
+		}
+	}
+}
+
+func TestVersionCommand(t *testing.T) {
+	old := Version
+	t.Cleanup(func() { Version = old })
+	Version = "v9.8.7"
+
+	output := captureStdout(t, func() {
+		versionCmd.Run(versionCmd, nil)
+	})
+	if output != "Apsu v9.8.7\n" {
+		t.Fatalf("version output = %q", output)
+	}
+}
+
+func TestGetServicePath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	path, err := getServicePath()
+	if err != nil {
+		t.Fatalf("getServicePath() failed: %v", err)
+	}
+	want := filepath.Join(home, ".config", "systemd", "user", "apsu.service")
+	if path != want {
+		t.Fatalf("getServicePath() = %q, want %q", path, want)
+	}
+	if fi, err := os.Stat(filepath.Dir(path)); err != nil || !fi.IsDir() {
+		t.Fatalf("systemd user directory was not created: %v", err)
+	}
+}
+
+func TestSystemdUnitTemplate(t *testing.T) {
+	content := fmt.Sprintf(systemdUnitTemplate, "/usr/bin/apsu")
+	for _, want := range []string{"[Unit]", "ExecStart=/usr/bin/apsu daemon", "WantedBy=default.target"} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("unit template is missing %q:\n%s", want, content)
+		}
+	}
+}
+
+func TestPairCommandInvalidPIN(t *testing.T) {
+	oldIP, oldPort, oldPIN := pairIP, pairPort, pairPIN
+	t.Cleanup(func() {
+		pairIP, pairPort, pairPIN = oldIP, oldPort, oldPIN
+	})
+	pairIP = "192.0.2.1"
+	pairPort = 8484
+	pairPIN = "123"
+
+	output := captureStdout(t, func() {
+		pairCmd.Run(pairCmd, nil)
+	})
+	if !strings.Contains(output, "Invalid PIN") {
+		t.Fatalf("pair output = %q", output)
+	}
+}
+
+func TestSyncCommandValidationWithoutNetwork(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := keyring.SaveConfig(keyring.Config{
+		LastServerName: "Phone",
+		LastServerIP:   "192.0.2.1",
+		LastServerPort: 8484,
+		PairedDevices: map[string]keyring.DeviceInfo{
+			"Phone": {Name: "Phone", IP: "192.0.2.1", Port: 8484, Token: "token"},
+		},
+		SyncMappings: map[string]map[string]string{
+			"Phone": {"Music": "/tmp/music"},
+		},
+	}); err != nil {
+		t.Fatalf("SaveConfig() failed: %v", err)
+	}
+
+	oldList, oldMap := syncList, syncMap
+	t.Cleanup(func() {
+		syncList, syncMap = oldList, oldMap
+	})
+
+	syncList = false
+	syncMap = "invalid-map"
+	output := captureStdout(t, func() {
+		syncCmd.Run(syncCmd, nil)
+	})
+	if !strings.Contains(output, "Invalid --map format") {
+		t.Fatalf("sync --map output = %q", output)
+	}
+
+	syncList = true
+	syncMap = ""
+	output = captureStdout(t, func() {
+		syncCmd.Run(syncCmd, nil)
+	})
+	if !strings.Contains(output, "Sync Folder Mappings") || !strings.Contains(output, "Music") {
+		t.Fatalf("sync --list output = %q", output)
+	}
+}
+
+func TestSyncCommandNoPairedDevice(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := keyring.SaveConfig(keyring.Config{}); err != nil {
+		t.Fatalf("SaveConfig() failed: %v", err)
+	}
+	oldList, oldMap := syncList, syncMap
+	t.Cleanup(func() {
+		syncList, syncMap = oldList, oldMap
+	})
+	syncList = false
+	syncMap = ""
+
+	output := captureStdout(t, func() {
+		syncCmd.Run(syncCmd, nil)
+	})
+	if !strings.Contains(output, "No device specified") {
+		t.Fatalf("sync output = %q", output)
+	}
+}
+
+func TestUnmountAndStatusCommandsWithoutDevices(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := keyring.SaveConfig(keyring.Config{}); err != nil {
+		t.Fatalf("SaveConfig() failed: %v", err)
+	}
+
+	unmountOutput := captureStdout(t, func() {
+		unmountCmd.Run(unmountCmd, nil)
+	})
+	if !strings.Contains(unmountOutput, "No known phone recorded") {
+		t.Fatalf("unmount output = %q", unmountOutput)
+	}
+
+	statusOutput := captureStdout(t, func() {
+		statusCmd.Run(statusCmd, nil)
+	})
+	if !strings.Contains(statusOutput, "No paired devices") {
+		t.Fatalf("status output = %q", statusOutput)
+	}
+}

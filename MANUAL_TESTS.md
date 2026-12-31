@@ -142,6 +142,16 @@ explicitly expected to work offline.
   legacy behavior).
 - [ ] Two running Apsu clients/daemons do not corrupt pairing/config state.
 
+### Iteration 3 — CLI Coverage Manual-Only Checks
+- [ ] After the discovery refactor, `apsu scan` still finds the phone on a real LAN
+  (both mDNS and subnet probing paths).
+- [ ] Pairing and token verification against the installed Android app still work,
+  and an invalid token is rejected (covers the `VerifyToken` fallback fix).
+- [ ] Real GVfs behavior: `apsu mount` mounts, `apsu unmount` releases the mount,
+  and `gio mount -l` reflects the expected state.
+- [ ] `apsu service start/stop/restart/status` work against the real systemd user
+  service, and the running daemon answers the GNOME extension via D-Bus.
+
 ---
 
 ## 4. GNOME Shell Extension

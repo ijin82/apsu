@@ -1,0 +1,451 @@
+package sync
+
+import (
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"apsu/cli/internal/keyring"
+)
+
+func syncTestServer(t *testing.T, handler http.HandlerFunc) (string, int) {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	u, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatalf("failed to parse test server URL: %v", err)
+	}
+	host, portString, err := net.SplitHostPort(u.Host)
+	if err != nil {
+		t.Fatalf("failed to split test server host/port: %v", err)
+	}
+	port, err := strconv.Atoi(portString)
+	if err != nil {
+		t.Fatalf("failed to parse test server port: %v", err)
+	}
+	return host, port
+}
+
+func writeRemoteTree(w http.ResponseWriter, root string, files map[string]string, dirs map[string]bool) {
+	w.Header().Set("Content-Type", "application/xml")
+	w.WriteHeader(http.StatusMultiStatus)
+	_, _ = fmt.Fprint(w, `<?xml version="1.0"?><multistatus>`)
+	_, _ = fmt.Fprintf(w, `<response><href>/%s/</href><propstat><prop><resourcetype><collection/></resourcetype></prop><status>HTTP/1.1 200 OK</status></propstat></response>`, root)
+	for name, content := range files {
+		_, _ = fmt.Fprintf(w, `<response><href>/%s</href><propstat><prop><resourcetype/><getcontentlength>%d</getcontentlength><getlastmodified>%s</getlastmodified></prop><status>HTTP/1.1 200 OK</status></propstat></response>`,
+			name, len(content), time.Now().Add(-time.Hour).UTC().Format(http.TimeFormat))
+	}
+	for dir := range dirs {
+		if dir == root {
+			continue
+		}
+		_, _ = fmt.Fprintf(w, `<response><href>/%s/</href><propstat><prop><resourcetype><collection/></resourcetype></prop><status>HTTP/1.1 200 OK</status></propstat></response>`, dir)
+	}
+	_, _ = fmt.Fprint(w, `</multistatus>`)
+}
+
+func TestSyncDeviceNoSyncFolders(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	const info = `{"name":"NoSyncPhone","folders":[{"id":"1","name":"Music","is_sync":false}]}`
+	ip, port := syncTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/info" {
+			_, _ = w.Write([]byte(info))
+			return
+		}
+		http.NotFound(w, r)
+	})
+
+	engine := NewSyncEngine(nil)
+	stats, summary, err := engine.SyncDevice("NoSyncPhone", ip, port, "token")
+	if err != nil {
+		t.Fatalf("SyncDevice() failed: %v", err)
+	}
+	if stats != (SyncStats{}) {
+		t.Fatalf("stats = %+v, want zero", stats)
+	}
+	if summary != "No syncable folders found on phone" {
+		t.Fatalf("summary = %q", summary)
+	}
+}
+
+func TestSyncDeviceSkipsInvalidMappings(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	const info = `{"name":"SkipPhone","folders":[
+		{"id":"1","name":"Missing","is_sync":true},
+		{"id":"2","name":"Empty","is_sync":true},
+		{"id":"3","name":"Protected","is_sync":true},
+		{"id":"4","name":"NotDir","is_sync":true}]}`
+
+	notDir := filepath.Join(t.TempDir(), "file.txt")
+	if err := os.WriteFile(notDir, []byte("not a directory"), 0644); err != nil {
+		t.Fatalf("failed to create file: %v", err)
+	}
+	if err := keyring.SetSyncMapping("SkipPhone", "Missing", filepath.Join(t.TempDir(), "missing")); err != nil {
+		t.Fatalf("failed to set Missing mapping: %v", err)
+	}
+	if err := keyring.SetSyncMapping("SkipPhone", "Protected", "/etc"); err != nil {
+		t.Fatalf("failed to set Protected mapping: %v", err)
+	}
+	if err := keyring.SetSyncMapping("SkipPhone", "NotDir", notDir); err != nil {
+		t.Fatalf("failed to set NotDir mapping: %v", err)
+	}
+
+	var nonInfoRequests atomic.Int32
+	ip, port := syncTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/info" {
+			_, _ = w.Write([]byte(info))
+			return
+		}
+		nonInfoRequests.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+
+	engine := NewSyncEngine(nil)
+	stats, summary, err := engine.SyncDevice("SkipPhone", ip, port, "token")
+	if err != nil {
+		t.Fatalf("SyncDevice() failed: %v", err)
+	}
+	if stats.SkippedCount != 4 || stats.CreatedCount != 0 || stats.DeletedCount != 0 || stats.ErrorCount != 0 {
+		t.Fatalf("stats = %+v", stats)
+	}
+	if !strings.Contains(summary, "4 skipped") {
+		t.Fatalf("summary = %q", summary)
+	}
+	if nonInfoRequests.Load() != 0 {
+		t.Fatalf("unexpected non-info requests: %d", nonInfoRequests.Load())
+	}
+}
+
+func TestSyncDeviceFetchInfoErrorLogsFailure(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	ip, port := syncTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	logPath := filepath.Join(t.TempDir(), "sync.log")
+	logger, err := NewSyncLogger(logPath)
+	if err != nil {
+		t.Fatalf("NewSyncLogger() failed: %v", err)
+	}
+	engine := NewSyncEngine(logger)
+	if _, _, err := engine.SyncDevice("FailurePhone", ip, port, "token"); err == nil || !strings.Contains(err.Error(), "failed to fetch device info") {
+		t.Fatalf("SyncDevice() error = %v", err)
+	}
+	logText, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("failed to read log: %v", err)
+	}
+	if !strings.Contains(string(logText), "=== END SYNC SESSION (FAILED:") {
+		t.Fatalf("log missing failed footer: %s", string(logText))
+	}
+}
+
+func TestSyncDeviceUpdatesFile(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	localDir := filepath.Join(t.TempDir(), "Local")
+	if err := os.MkdirAll(localDir, 0755); err != nil {
+		t.Fatalf("failed to create local dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(localDir, "file1.txt"), []byte("new content"), 0644); err != nil {
+		t.Fatalf("failed to write local file: %v", err)
+	}
+	if err := keyring.SetSyncMapping("UpdatePhone", "Music", localDir); err != nil {
+		t.Fatalf("failed to set mapping: %v", err)
+	}
+
+	remoteFiles := map[string]string{"Music/file1.txt": "old"}
+	var uploadedContent string
+	const info = `{"name":"UpdatePhone","folders":[{"id":"1","name":"Music","is_sync":true}]}`
+	ip, port := syncTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			if r.URL.Path == "/api/info" {
+				_, _ = w.Write([]byte(info))
+				return
+			}
+			http.NotFound(w, r)
+		case "PROPFIND":
+			writeRemoteTree(w, "Music", remoteFiles, map[string]bool{"Music": true})
+		case http.MethodPut:
+			data, _ := io.ReadAll(r.Body)
+			uploadedContent = string(data)
+			remoteFiles[strings.TrimPrefix(r.URL.Path, "/")] = uploadedContent
+			w.WriteHeader(http.StatusCreated)
+		case http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+
+	engine := NewSyncEngine(nil)
+	stats, _, err := engine.SyncDevice("UpdatePhone", ip, port, "token")
+	if err != nil {
+		t.Fatalf("SyncDevice() failed: %v", err)
+	}
+	if stats.UpdatedCount != 1 || stats.CreatedCount != 0 || stats.DeletedCount != 0 || stats.ErrorCount != 0 {
+		t.Fatalf("stats = %+v", stats)
+	}
+	if uploadedContent != "new content" {
+		t.Fatalf("uploaded content = %q", uploadedContent)
+	}
+}
+
+func TestSyncDeviceUploadErrorAndConnectionLost(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	localDir := filepath.Join(t.TempDir(), "Local")
+	if err := os.MkdirAll(localDir, 0755); err != nil {
+		t.Fatalf("failed to create local dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(localDir, "file1.txt"), []byte("data"), 0644); err != nil {
+		t.Fatalf("failed to write local file: %v", err)
+	}
+	if err := keyring.SetSyncMapping("UploadPhone", "Music", localDir); err != nil {
+		t.Fatalf("failed to set mapping: %v", err)
+	}
+
+	var infoStatus atomic.Int32
+	infoStatus.Store(http.StatusOK)
+	const info = `{"name":"UploadPhone","folders":[{"id":"1","name":"Music","is_sync":true}]}`
+	ip, port := syncTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			if r.URL.Path == "/api/info" {
+				w.WriteHeader(int(infoStatus.Load()))
+				if infoStatus.Load() == http.StatusOK {
+					_, _ = w.Write([]byte(info))
+				}
+				return
+			}
+			http.NotFound(w, r)
+		case "PROPFIND":
+			writeRemoteTree(w, "Music", nil, map[string]bool{"Music": true})
+		case http.MethodPut:
+			w.WriteHeader(http.StatusInternalServerError)
+			infoStatus.Store(http.StatusInternalServerError)
+		}
+	})
+
+	engine := NewSyncEngine(nil)
+	stats, summary, err := engine.SyncDevice("UploadPhone", ip, port, "token")
+	if err != nil {
+		t.Fatalf("SyncDevice() failed: %v", err)
+	}
+	if stats.ErrorCount != 1 || stats.CreatedCount != 0 {
+		t.Fatalf("stats = %+v", stats)
+	}
+	if !strings.Contains(summary, "connection to device lost") {
+		t.Fatalf("summary = %q", summary)
+	}
+}
+
+func TestSyncDeviceDeleteError(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	localDir := filepath.Join(t.TempDir(), "Local")
+	if err := os.MkdirAll(localDir, 0755); err != nil {
+		t.Fatalf("failed to create local dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(localDir, "new.txt"), []byte("new"), 0644); err != nil {
+		t.Fatalf("failed to write local file: %v", err)
+	}
+	if err := keyring.SetSyncMapping("DeletePhone", "Music", localDir); err != nil {
+		t.Fatalf("failed to set mapping: %v", err)
+	}
+
+	const info = `{"name":"DeletePhone","folders":[{"id":"1","name":"Music","is_sync":true}]}`
+	remoteFiles := map[string]string{"Music/old.txt": "old"}
+	logPath := filepath.Join(t.TempDir(), "sync.log")
+	logger, err := NewSyncLogger(logPath)
+	if err != nil {
+		t.Fatalf("NewSyncLogger() failed: %v", err)
+	}
+	ip, port := syncTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			if r.URL.Path == "/api/info" {
+				_, _ = w.Write([]byte(info))
+				return
+			}
+			http.NotFound(w, r)
+		case "PROPFIND":
+			writeRemoteTree(w, "Music", remoteFiles, map[string]bool{"Music": true})
+		case http.MethodPut:
+			w.WriteHeader(http.StatusCreated)
+		case http.MethodDelete:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	})
+
+	engine := NewSyncEngine(logger)
+	stats, _, err := engine.SyncDevice("DeletePhone", ip, port, "token")
+	if err != nil {
+		t.Fatalf("SyncDevice() failed: %v", err)
+	}
+	if stats.ErrorCount != 1 || stats.DeletedCount != 0 {
+		t.Fatalf("stats = %+v", stats)
+	}
+	logText, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("failed to read log: %v", err)
+	}
+	if !strings.Contains(string(logText), "DELETE FILE ERROR") {
+		t.Fatalf("log missing delete error: %s", string(logText))
+	}
+}
+
+func TestSyncDeviceCreatesAndDeletesDirectories(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	localDir := filepath.Join(t.TempDir(), "Local")
+	if err := os.MkdirAll(filepath.Join(localDir, "NewDir"), 0755); err != nil {
+		t.Fatalf("failed to create local dir: %v", err)
+	}
+	if err := keyring.SetSyncMapping("DirPhone", "Music", localDir); err != nil {
+		t.Fatalf("failed to set mapping: %v", err)
+	}
+
+	const info = `{"name":"DirPhone","folders":[{"id":"1","name":"Music","is_sync":true}]}`
+	var methods []string
+	ip, port := syncTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			if r.URL.Path == "/api/info" {
+				_, _ = w.Write([]byte(info))
+				return
+			}
+			http.NotFound(w, r)
+		case "PROPFIND":
+			writeRemoteTree(w, "Music", nil, map[string]bool{"Music": true, "Music/OldDir": true})
+		case "MKCOL":
+			methods = append(methods, r.Method+" "+r.URL.Path)
+			w.WriteHeader(http.StatusCreated)
+		case http.MethodDelete:
+			methods = append(methods, r.Method+" "+r.URL.Path)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+
+	engine := NewSyncEngine(nil)
+	stats, _, err := engine.SyncDevice("DirPhone", ip, port, "token")
+	if err != nil {
+		t.Fatalf("SyncDevice() failed: %v", err)
+	}
+	if stats.ErrorCount != 0 || stats.DeletedCount != 1 {
+		t.Fatalf("stats = %+v", stats)
+	}
+	joined := strings.Join(methods, "\n")
+	if !strings.Contains(joined, "MKCOL /Music/NewDir") || !strings.Contains(joined, "DELETE /Music/OldDir") {
+		t.Fatalf("directory operations = %q", joined)
+	}
+}
+
+func TestSyncDeviceMassDeletionSafetyRule(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	localDir := filepath.Join(t.TempDir(), "Local")
+	if err := os.MkdirAll(localDir, 0755); err != nil {
+		t.Fatalf("failed to create local dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(localDir, "new.txt"), []byte("new"), 0644); err != nil {
+		t.Fatalf("failed to write local file: %v", err)
+	}
+	if err := keyring.SetSyncMapping("SafetyPhone", "Backup", localDir); err != nil {
+		t.Fatalf("failed to set mapping: %v", err)
+	}
+
+	remoteFiles := map[string]string{
+		"Backup/a.txt": "a",
+		"Backup/b.txt": "b",
+		"Backup/c.txt": "c",
+		"Backup/d.txt": "d",
+		"Backup/e.txt": "e",
+	}
+	const info = `{"name":"SafetyPhone","folders":[{"id":"1","name":"Backup","is_sync":true}]}`
+	ip, port := syncTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			if r.URL.Path == "/api/info" {
+				_, _ = w.Write([]byte(info))
+				return
+			}
+			http.NotFound(w, r)
+		case "PROPFIND":
+			writeRemoteTree(w, "Backup", remoteFiles, map[string]bool{"Backup": true})
+		case http.MethodPut:
+			w.WriteHeader(http.StatusCreated)
+		case http.MethodDelete:
+			t.Fatal("DELETE must not be called when the mass-deletion guard aborts")
+		}
+	})
+
+	engine := NewSyncEngine(nil)
+	stats, summary, err := engine.SyncDevice("SafetyPhone", ip, port, "token")
+	if err != nil {
+		t.Fatalf("SyncDevice() failed: %v", err)
+	}
+	if stats.DeletedCount != 0 {
+		t.Fatalf("DeletedCount = %d, want 0", stats.DeletedCount)
+	}
+	if !strings.Contains(summary, "deletions aborted") {
+		t.Fatalf("summary = %q", summary)
+	}
+}
+
+func TestSyncLoggerFormattingAndDefaultPath(t *testing.T) {
+	configHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	path, err := GetLogPath()
+	if err != nil {
+		t.Fatalf("GetLogPath() failed: %v", err)
+	}
+	if path != filepath.Join(configHome, "apsu", "sync_history.log") {
+		t.Fatalf("GetLogPath() = %q", path)
+	}
+
+	logger, err := NewSyncLogger("")
+	if err != nil {
+		t.Fatalf("NewSyncLogger() failed: %v", err)
+	}
+	logger.StartSession("Phone")
+	logger.Log("Music", "CREATE FILE", "a.txt", "5 bytes")
+	logger.Log("Music", "DELETE FILE", "b.txt", "")
+	logger.LogInfo("Music", "note")
+	if err := logger.EndSession("SUCCESS", "done"); err != nil {
+		t.Fatalf("EndSession() failed: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("failed to read log: %v", err)
+	}
+	text := string(data)
+	for _, want := range []string{
+		"=== SYNC SESSION:",
+		"[Device: Phone] ===",
+		`CREATE FILE "a.txt" (5 bytes)`,
+		`DELETE FILE "b.txt"`,
+		"note",
+		"=== END SYNC SESSION (SUCCESS: done) ===",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("log missing %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestSyncLoggerWriteError(t *testing.T) {
+	missingDir := filepath.Join(t.TempDir(), "missing")
+	logger, err := NewSyncLogger(filepath.Join(missingDir, "sync.log"))
+	if err != nil {
+		t.Fatalf("NewSyncLogger() failed: %v", err)
+	}
+	logger.StartSession("Phone")
+	if err := logger.EndSession("SUCCESS", "done"); err == nil {
+		t.Fatal("EndSession() succeeded for a missing directory")
+	}
+}

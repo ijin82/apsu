@@ -1,0 +1,337 @@
+package dbus
+
+import (
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"apsu/cli/internal/keyring"
+	"apsu/cli/internal/mount"
+	apsusync "apsu/cli/internal/sync"
+)
+
+type fakeMounter struct {
+	mountErr       error
+	unmountErr     error
+	openErr        error
+	isMounted      bool
+	isMountedErr   error
+	mountCalls     int
+	unmountCalls   int
+	openCalls      int
+	lastMountIP    string
+	lastMountPort  int
+	lastMountToken string
+}
+
+func (f *fakeMounter) Mount(ip string, port int, token string) error {
+	f.mountCalls++
+	f.lastMountIP = ip
+	f.lastMountPort = port
+	f.lastMountToken = token
+	return f.mountErr
+}
+
+func (f *fakeMounter) Unmount(ip string, port int) error {
+	f.unmountCalls++
+	return f.unmountErr
+}
+
+func (f *fakeMounter) IsMounted(ip string, port int) (bool, error) {
+	return f.isMounted, f.isMountedErr
+}
+
+func (f *fakeMounter) OpenInFileManager(ip string, port int) error {
+	f.openCalls++
+	return f.openErr
+}
+
+func newTestDaemon(t *testing.T, mounter mount.Mounter) *DaemonService {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	logger, err := apsusync.NewSyncLogger(filepath.Join(t.TempDir(), "sync.log"))
+	if err != nil {
+		t.Fatalf("NewSyncLogger() failed: %v", err)
+	}
+	return &DaemonService{
+		mounter:         mounter,
+		syncEngine:      apsusync.NewSyncEngine(logger),
+		syncLogger:      logger,
+		devices:         make(map[string]DeviceStatus),
+		syncingDevices:  make(map[string]bool),
+		manualUnmounted: make(map[string]bool),
+		offlineFailures: make(map[string]int),
+		stopChan:        make(chan struct{}),
+	}
+}
+
+func testServerAddress(t *testing.T, server *httptest.Server) (string, int) {
+	t.Helper()
+	u, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatalf("failed to parse test server URL: %v", err)
+	}
+	host, portString, err := net.SplitHostPort(u.Host)
+	if err != nil {
+		t.Fatalf("failed to split test server host/port: %v", err)
+	}
+	port, err := strconv.Atoi(portString)
+	if err != nil {
+		t.Fatalf("failed to parse test server port: %v", err)
+	}
+	return host, port
+}
+
+func TestDaemonGetStatusAndDevicesJSON(t *testing.T) {
+	d := newTestDaemon(t, &fakeMounter{})
+	d.phoneFound = true
+	d.phoneName = "Phone"
+	d.phoneIP = "192.0.2.1"
+	d.phonePort = 8484
+	d.isMounted = true
+	d.devices["192.0.2.1"] = DeviceStatus{Name: "Phone", IP: "192.0.2.1", Port: 8484, IsOnline: true, IsMounted: true, IsPaired: true}
+	d.devices["192.0.2.2"] = DeviceStatus{Name: "Tablet", IP: "192.0.2.2", Port: 8484, IsOnline: false}
+
+	found, name, ip, port, mounted, dbusErr := d.GetStatus()
+	if dbusErr != nil || !found || name != "Phone" || ip != "192.0.2.1" || port != 8484 || !mounted {
+		t.Fatalf("GetStatus() = found=%v name=%q ip=%q port=%d mounted=%v err=%v", found, name, ip, port, mounted, dbusErr)
+	}
+
+	raw, dbusErr := d.GetDevicesJSON()
+	if dbusErr != nil {
+		t.Fatalf("GetDevicesJSON() failed: %v", dbusErr)
+	}
+	var list []DeviceStatus
+	if err := json.Unmarshal([]byte(raw), &list); err != nil {
+		t.Fatalf("GetDevicesJSON() returned invalid JSON: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("GetDevicesJSON() returned %d devices, want 2", len(list))
+	}
+
+	empty := newTestDaemon(t, &fakeMounter{})
+	if raw, _ := empty.GetDevicesJSON(); raw != "[]" {
+		t.Fatalf("GetDevicesJSON() with no devices = %q, want []", raw)
+	}
+}
+
+func TestDaemonSetSyncFolderMappingValidation(t *testing.T) {
+	d := newTestDaemon(t, &fakeMounter{})
+
+	if ok, err := d.SetSyncFolderMapping("", "Music", "/tmp/music"); ok || err == nil {
+		t.Fatalf("SetSyncFolderMapping() accepted an empty device name: ok=%v err=%v", ok, err)
+	}
+	if ok, err := d.SetSyncFolderMapping("Phone", "", "/tmp/music"); ok || err == nil {
+		t.Fatalf("SetSyncFolderMapping() accepted an empty remote folder: ok=%v err=%v", ok, err)
+	}
+	if ok, err := d.SetSyncFolderMapping("Phone", "Music", "/tmp/music"); !ok || err != nil {
+		t.Fatalf("SetSyncFolderMapping() failed: ok=%v err=%v", ok, err)
+	}
+	if got := keyring.GetSyncMappings("Phone")["Music"]; got != "/tmp/music" {
+		t.Fatalf("stored mapping = %q", got)
+	}
+
+	if ok, err := d.SetSyncFolderMappings("Phone", "{"); ok || err == nil {
+		t.Fatalf("SetSyncFolderMappings() accepted invalid JSON: ok=%v err=%v", ok, err)
+	}
+	if ok, err := d.SetSyncFolderMappings("", "{}"); ok || err == nil {
+		t.Fatalf("SetSyncFolderMappings() accepted an empty device name: ok=%v err=%v", ok, err)
+	}
+	if ok, err := d.SetSyncFolderMappings("Phone", `{"Music":"/new","Notes":"/notes"}`); !ok || err != nil {
+		t.Fatalf("SetSyncFolderMappings() failed: ok=%v err=%v", ok, err)
+	}
+	mappings := keyring.GetSyncMappings("Phone")
+	if mappings["Music"] != "/new" || mappings["Notes"] != "/notes" {
+		t.Fatalf("stored mappings = %#v", mappings)
+	}
+}
+
+func TestDaemonUnmountDevice(t *testing.T) {
+	mounter := &fakeMounter{}
+	d := newTestDaemon(t, mounter)
+	d.phoneIP = "192.0.2.1"
+	d.phonePort = 8484
+	d.phoneName = "Phone"
+	d.isMounted = true
+	d.devices["192.0.2.1"] = DeviceStatus{Name: "Phone", IP: "192.0.2.1", Port: 8484, IsMounted: true}
+
+	ok, message, dbusErr := d.Unmount()
+	if !ok || message != "Unmounted successfully" || dbusErr != nil {
+		t.Fatalf("Unmount() = ok=%v message=%q err=%v", ok, message, dbusErr)
+	}
+	if mounter.unmountCalls != 1 {
+		t.Fatalf("unmount calls = %d, want 1", mounter.unmountCalls)
+	}
+	if !d.manualUnmounted["192.0.2.1"] || d.isMounted || d.devices["192.0.2.1"].IsMounted {
+		t.Fatalf("unmount state was not updated: manual=%v isMounted=%v dev=%+v", d.manualUnmounted, d.isMounted, d.devices["192.0.2.1"])
+	}
+
+	mounter.unmountErr = errors.New("unmount failed")
+	ok, message, dbusErr = d.UnmountDevice("", "192.0.2.1", 8484)
+	if ok || !strings.Contains(message, "unmount failed") || dbusErr != nil {
+		t.Fatalf("UnmountDevice() error = ok=%v message=%q err=%v", ok, message, dbusErr)
+	}
+
+	empty := newTestDaemon(t, &fakeMounter{})
+	if ok, message, _ := empty.UnmountDevice("", "", 0); ok || !strings.Contains(message, "No device") {
+		t.Fatalf("UnmountDevice() with no device = ok=%v message=%q", ok, message)
+	}
+}
+
+func TestDaemonMountDevice(t *testing.T) {
+	mounter := &fakeMounter{}
+	d := newTestDaemon(t, mounter)
+
+	if ok, message, dbusErr := d.MountDevice("", "", 0); ok || !strings.Contains(message, "Device not found") || dbusErr != nil {
+		t.Fatalf("MountDevice() with no device = ok=%v message=%q err=%v", ok, message, dbusErr)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/auth/verify" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	ip, port := testServerAddress(t, server)
+
+	const deviceName = "FakeMountPhone"
+	if err := keyring.SaveConfig(keyring.Config{
+		PairedDevices: map[string]keyring.DeviceInfo{
+			deviceName: {Name: deviceName, IP: ip, Port: port, Token: "mount-token"},
+		},
+	}); err != nil {
+		t.Fatalf("SaveConfig() failed: %v", err)
+	}
+	d.phoneIP = ip
+	d.phonePort = port
+	d.phoneName = deviceName
+	d.devices[ip] = DeviceStatus{Name: deviceName, IP: ip, Port: port}
+
+	ok, message, dbusErr := d.MountDevice(deviceName, ip, port)
+	if !ok || message != "Mounted successfully" || dbusErr != nil {
+		t.Fatalf("MountDevice() = ok=%v message=%q err=%v", ok, message, dbusErr)
+	}
+	if mounter.mountCalls != 1 || mounter.lastMountIP != ip || mounter.lastMountPort != port || mounter.lastMountToken != "mount-token" {
+		t.Fatalf("mounter call = calls=%d ip=%q port=%d token=%q", mounter.mountCalls, mounter.lastMountIP, mounter.lastMountPort, mounter.lastMountToken)
+	}
+	if !d.isMounted || !d.devices[ip].IsMounted {
+		t.Fatalf("mounted state not updated: isMounted=%v device=%+v", d.isMounted, d.devices[ip])
+	}
+
+	mounter.mountErr = errors.New("mount failed")
+	if ok, message, _ := d.MountDevice(deviceName, ip, port); ok || !strings.Contains(message, "mount failed") {
+		t.Fatalf("MountDevice() failure = ok=%v message=%q", ok, message)
+	}
+}
+
+func TestDaemonOpenInFileManager(t *testing.T) {
+	mounter := &fakeMounter{}
+	d := newTestDaemon(t, mounter)
+
+	if ok, dbusErr := d.OpenDeviceInFileManager("", "", 0); ok || dbusErr == nil {
+		t.Fatalf("OpenDeviceInFileManager() with no device = ok=%v err=%v", ok, dbusErr)
+	}
+
+	d.phoneIP = "192.0.2.1"
+	d.phonePort = 8484
+	if ok, dbusErr := d.OpenInNautilus(); !ok || dbusErr != nil {
+		t.Fatalf("OpenInNautilus() = ok=%v err=%v", ok, dbusErr)
+	}
+	if mounter.openCalls != 1 {
+		t.Fatalf("open calls = %d, want 1", mounter.openCalls)
+	}
+
+	mounter.openErr = errors.New("open failed")
+	if ok, dbusErr := d.OpenDeviceInFileManager("", "192.0.2.1", 8484); ok || dbusErr == nil {
+		t.Fatalf("OpenDeviceInFileManager() failure = ok=%v err=%v", ok, dbusErr)
+	}
+}
+
+func TestDaemonGetSyncFolders(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/info" {
+			_, _ = w.Write([]byte(`{"name":"SyncPhone","folders":[
+				{"id":"1","name":"Music","is_sync":true},
+				{"id":"2","name":"Docs","is_sync":false}]}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	ip, port := testServerAddress(t, server)
+
+	d := newTestDaemon(t, &fakeMounter{})
+	if err := keyring.SetSyncMapping("SyncPhone", "Music", "/tmp/music"); err != nil {
+		t.Fatalf("SetSyncMapping() failed: %v", err)
+	}
+	raw, dbusErr := d.GetSyncFolders("SyncPhone", ip, port)
+	if dbusErr != nil {
+		t.Fatalf("GetSyncFolders() failed: %v", dbusErr)
+	}
+	var list []SyncFolderMappingDTO
+	if err := json.Unmarshal([]byte(raw), &list); err != nil {
+		t.Fatalf("GetSyncFolders() returned invalid JSON: %v", err)
+	}
+	if len(list) != 1 || list[0].Name != "Music" || list[0].LocalPath != "/tmp/music" {
+		t.Fatalf("GetSyncFolders() = %+v", list)
+	}
+
+	empty := newTestDaemon(t, &fakeMounter{})
+	if raw, _ := empty.GetSyncFolders("", "", 0); raw != "[]" {
+		t.Fatalf("GetSyncFolders() with no device = %q, want []", raw)
+	}
+}
+
+func TestDaemonSyncDeviceValidation(t *testing.T) {
+	d := newTestDaemon(t, &fakeMounter{})
+	if ok, _, message, dbusErr := d.SyncDevice("", "", 0); ok || message != "No device found to sync" || dbusErr != nil {
+		t.Fatalf("SyncDevice() with no device = ok=%v message=%q err=%v", ok, message, dbusErr)
+	}
+
+	d.phoneIP = "192.0.2.1"
+	d.phonePort = 8484
+	d.phoneName = "SyncPhone"
+	d.devices["192.0.2.1"] = DeviceStatus{Name: "SyncPhone", IP: "192.0.2.1", Port: 8484}
+	d.syncingDevices["SyncPhone"] = true
+	if ok, _, message, dbusErr := d.SyncDevice("SyncPhone", "", 0); ok || !strings.Contains(message, "already in progress") || dbusErr != nil {
+		t.Fatalf("duplicate SyncDevice() = ok=%v message=%q err=%v", ok, message, dbusErr)
+	}
+}
+
+func TestDaemonPairFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/pair" {
+			_, _ = w.Write([]byte(`{"success":false,"error":"invalid PIN"}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	ip, port := testServerAddress(t, server)
+
+	d := newTestDaemon(t, &fakeMounter{})
+	ok, name, message, dbusErr := d.Pair("000000", ip, port)
+	if ok || name != "" || message != "Pairing failed: invalid PIN" || dbusErr != nil {
+		t.Fatalf("Pair() failure = ok=%v name=%q message=%q err=%v", ok, name, message, dbusErr)
+	}
+}
+
+func TestDaemonStopUnmountsMountedDevices(t *testing.T) {
+	mounter := &fakeMounter{}
+	d := newTestDaemon(t, mounter)
+	d.devices["192.0.2.1"] = DeviceStatus{Name: "Mounted", IP: "192.0.2.1", Port: 8484, IsMounted: true}
+	d.devices["192.0.2.2"] = DeviceStatus{Name: "Unmounted", IP: "192.0.2.2", Port: 8484, IsMounted: false}
+	d.Stop()
+	if mounter.unmountCalls != 1 {
+		t.Fatalf("Stop() unmount calls = %d, want 1", mounter.unmountCalls)
+	}
+}

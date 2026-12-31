@@ -227,7 +227,12 @@ func VerifyTokenSecure(ip string, port, tlsPort int, certFP, token string) bool 
 		resp, err := httpClient.Do(reqDAV)
 		if err == nil {
 			resp.Body.Close()
-			return resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden
+			if resp.StatusCode == http.StatusMultiStatus || resp.StatusCode == http.StatusOK {
+				return true
+			}
+			if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+				return false
+			}
 		}
 	}
 
@@ -238,7 +243,7 @@ func VerifyTokenSecure(ip string, port, tlsPort int, certFP, token string) bool 
 		resp, err := httpClient.Do(reqGET)
 		if err == nil {
 			resp.Body.Close()
-			return resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden
+			return resp.StatusCode == http.StatusMultiStatus || resp.StatusCode == http.StatusOK
 		}
 	}
 
@@ -487,4 +492,3 @@ func MkcolRemoteSecure(ip string, port, tlsPort int, certFP string, token string
 	}
 	return nil
 }
-
