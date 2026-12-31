@@ -50,7 +50,7 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–6, 8–16:
+Updated after Iterations 1–6, 8–17:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
@@ -125,9 +125,9 @@ node --test --experimental-test-coverage
 
 ## Reported Problems / Open Defects
 
-The following issues were reported by the user during the initial planning phase.
-They are scheduled as Iterations 8–11 and must not be considered fixed until the
-corresponding iteration is completed and verified.
+The following issues were reported by the user. BUG-1 through BUG-4 were scheduled
+during planning; BUG-5 was reported during manual testing. They must not be
+considered fixed until the corresponding iteration is completed and verified.
 
 | ID | Reported problem | Impact | Planned iteration |
 |---|---|---|---|
@@ -135,6 +135,7 @@ corresponding iteration is completed and verified.
 | BUG-2 | The Android app loses its connection to the PC when the user switches from Apsu to any other app. The disconnect is not visible on the PC or on the phone. The connection must be kept alive while the app runs in the background. | Mounts/transfers/sync stop working; the user cannot tell that the link is gone. | Iteration 9 |
 | BUG-3 | The phone shows no indication that a sync is currently in progress. | The user cannot tell whether files are being transferred or whether sync is stuck. | Iteration 10 |
 | BUG-4 | There is nowhere to see the sync log (session history and per-operation entries such as added/deleted files and created/deleted folders). | No audit trail of what a sync session changed; difficult to diagnose sync problems. | Iteration 11 |
+| BUG-5 | With the server running and the screen locked, the phone repeatedly plays a notification sound every 1–2 seconds, although sync continues. | The repeated sound makes the app appear to be reconnecting in a loop and disturbs the user. | Iteration 17 |
 
 Coordination notes:
 
@@ -166,6 +167,7 @@ Coordination notes:
 - [x] **Iteration 14** — Clear sync history from Android and the desktop (manual verification pending).
 - [x] **Iteration 15** — Bump default CLI, Android, and GNOME extension versions.
 - [x] **Iteration 16** — Align Android Gradle toolchain with Android Studio.
+- [x] **Iteration 17** — Silence repeated foreground-service notification sounds (BUG-5, manual verification pending).
 
 ---
 
@@ -792,6 +794,34 @@ supports AGP up to 9.2.1, without regressing the Android build.
 - [x] `testDebugUnitTest assembleDebug` passes with the downgraded toolchain.
 - [x] The full `./scripts/test.sh` suite passes; signed release packaging still
   requires valid signing credentials in `android/local.properties`.
+
+---
+
+## Iteration 17 — Silent Foreground Notification Updates (BUG-5, Implemented; manual verification pending)
+
+**Goal:** Keep the foreground notification informative during sync without playing
+a sound each time the sync status refreshes while the screen is off.
+
+**Root cause:** `ApsuService` refreshed its notification every 2 seconds using a
+`NotificationChannel` with `IMPORTANCE_DEFAULT`. The notification builder did not
+set `setOnlyAlertOnce(true)` or silence the notification, so Android re-alerted on
+each update.
+
+**Changes:**
+
+- [x] Created a new low-importance, silent notification channel
+  `apsu_service_channel_v2` and removed the legacy `apsu_service_channel` so
+  existing installations stop using the audible channel.
+- [x] Disabled sound and vibration on the new channel and disabled its badge.
+- [x] Marked the foreground notification with `setOnlyAlertOnce(true)`,
+  `setSilent(true)`, low priority, and the service category.
+- [x] Added BUG-5 manual checks for screen-off silence and silent sync updates.
+
+**Verification:**
+
+- [x] Android `testDebugUnitTest assembleDebug` passes.
+- [ ] Manual: with the screen off, the server keeps running and no notification
+  sound repeats; sync progress still updates and completes.
 
 ---
 

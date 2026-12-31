@@ -339,6 +339,18 @@ that work is done.
 - [ ] Verify history/log files and UI never display PINs, bearer tokens, or keyring
   secrets, and log files retain restricted permissions.
 
+### BUG-5 — Repeated Notification Sound with Screen Off
+- [ ] Start the server, turn the screen off, and wait at least 1–2 minutes without
+  interacting with the phone. No notification sound repeats every 1–2 seconds, and
+  the foreground notification remains present.
+- [ ] Run a sync while the screen is off. The notification updates progress and
+  completion silently, and the sync still completes.
+- [ ] After upgrading from a build that used the old notification channel, check
+  Android notification settings for Apsu: the service channel is silent/low
+  importance and the repeated sound no longer occurs.
+- [ ] Stop and restart the server several times. The foreground notification
+  appears/disappears without alert sounds.
+
 ---
 
 ## 8. CI Verification (Iteration 6)
@@ -359,7 +371,7 @@ they exist; use the linked sections above for the concrete checklists.
 |---|---|---|
 | JNI/native library loading | Section 2; ARM64/other ABI checks on a device/emulator | Native library build (`build_android_native.sh`); no runtime JNI automation |
 | Android Compose UI, SAF picker, runtime permissions, foreground service | Sections 1 and 4; real device/Android version | Pure config/folder/status/session parsing via JVM tests |
-| Android sync progress, notification, and Sync History UI | BUG-3/BUG-4 checks; multi-file sync and history clear on a device | Kotlin parse/model tests; UI/notification rendering manual |
+| Android sync progress, notification, and Sync History UI | BUG-3/BUG-4/BUG-5 checks; multi-file sync, history clear, and screen-off silence on a device | Kotlin parse/model tests; UI/notification rendering manual |
 | GNOME Shell indicator, Quick Settings, dialogs, version compatibility | Section 4 and BUG-2/BUG-4 checks on GNOME 45–48 | `helpers.js` Node tests and extension syntax check; Shell interaction manual |
 | GNOME Sync History dialog | BUG-4 checks; open/refresh/clear/close and history contents | History JSON parser Node test; dialog wiring manual |
 | Systemd user service, D-Bus daemon, GVfs mount | Section 3 and end-to-end checks | Go daemon/client/server tests with local HTTP stubs; live integration manual |

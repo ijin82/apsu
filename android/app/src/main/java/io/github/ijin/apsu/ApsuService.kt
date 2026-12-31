@@ -26,7 +26,8 @@ class ApsuService : Service() {
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     companion object {
-        const val CHANNEL_ID = "apsu_service_channel"
+        const val CHANNEL_ID = "apsu_service_channel_v2"
+        const val LEGACY_CHANNEL_ID = "apsu_service_channel"
         const val NOTIFICATION_ID = 1001
         const val ACTION_START = "io.github.ijin.apsu.START"
         const val ACTION_STOP = "io.github.ijin.apsu.STOP"
@@ -246,13 +247,16 @@ class ApsuService : Service() {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 locCtx.getString(R.string.notification_channel_name),
-                NotificationManager.IMPORTANCE_DEFAULT
+                NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = locCtx.getString(R.string.notification_channel_desc)
-                setShowBadge(true)
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
             }
             val manager = getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(channel)
+            manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
         }
     }
 
@@ -349,7 +353,10 @@ class ApsuService : Service() {
             .setSmallIcon(R.drawable.ic_folder)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
