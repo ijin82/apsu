@@ -18,13 +18,13 @@ android {
     namespace = "io.github.ijin.apsu"
     compileSdk = 35
 
-    val appVersion = project.findProperty("appVersion") as? String ?: "1.4.1"
+    val appVersion = project.findProperty("appVersion") as? String ?: "1.6.0"
 
     defaultConfig {
         applicationId = "io.github.ijin.apsu"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
+        versionCode = 2
         versionName = appVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

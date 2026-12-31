@@ -54,12 +54,7 @@ install_apsu() {
         install -m 755 "${ROOT_DIR}/cli/apsu" "${BIN_DIR}/apsu"
     elif command -v go >/dev/null 2>&1 && [ -d "${ROOT_DIR}/cli" ]; then
         print_info "Building CLI binary from source (${ROOT_DIR}/cli)..."
-        GIT_VER="$(git -C "${ROOT_DIR}" describe --tags --always 2>/dev/null | sed 's/^v//' || echo "")"
-        BUILD_LDFLAGS="-s -w"
-        if [ -n "${GIT_VER}" ]; then
-            BUILD_LDFLAGS="${BUILD_LDFLAGS} -X main.Version=${GIT_VER}"
-        fi
-        (cd "${ROOT_DIR}/cli" && go build -ldflags="${BUILD_LDFLAGS}" -o "${BIN_DIR}/apsu" ./cmd/apsu)
+        (cd "${ROOT_DIR}/cli" && go build -ldflags="-s -w" -o "${BIN_DIR}/apsu" ./cmd/apsu)
     else
         print_error "apsu binary not found and cannot compile. Please ensure 'apsu' exists or Go is installed."
         exit 1

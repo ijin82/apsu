@@ -8,7 +8,7 @@ import (
 )
 
 // Version is populated at build time via -ldflags="-X main.Version=..."
-var Version = "1.4.1"
+var Version = "1.6.0"
 
 var versionCmd = &cobra.Command{
 	Use:   "version",

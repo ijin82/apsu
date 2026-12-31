@@ -50,7 +50,7 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–6, 8–14:
+Updated after Iterations 1–6, 8–15:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
@@ -78,9 +78,6 @@ Known gaps:
 - BUG-2's background-disconnection root cause has not yet been reproduced/confirmed
   on a physical device; foreground hardening is implemented but device validation is
   pending.
-- Default CLI/Android version strings (`1.4.1`) do not match the latest git tag
-  (`v1.5.1`), though release scripts override versions at build time; this needs a
-  deliberate policy/audit before any version bump.
 
 ---
 
@@ -167,6 +164,7 @@ Coordination notes:
 - [x] **Iteration 12** — Broadened automated coverage, fuzz/race tests, and coverage reporting (remote CI verification pending).
 - [x] **Iteration 13** — Remove legacy qSync configuration support (manual verification pending).
 - [x] **Iteration 14** — Clear sync history from Android and the desktop (manual verification pending).
+- [x] **Iteration 15** — Bump default CLI, Android, and GNOME extension versions.
 
 ---
 
@@ -744,6 +742,32 @@ stopping an in-progress sync.
   core.
 - [ ] Manual: clear history on Android and desktop, including during an active sync;
   confirm cleared history persists across restarts.
+
+---
+
+## Iteration 15 — Version Bump to 1.6.0 (Implemented)
+
+**Goal:** Advance the default application version after the features added since
+`v1.5.1`, and make the Android package installable as an upgrade.
+
+**Changes:**
+
+- [x] CLI default version changed from `1.4.1` to `1.6.0` in
+  `cli/cmd/apsu/version.go`.
+- [x] Android default `versionName` changed from `1.4.1` to `1.6.0`; `versionCode`
+  increased from 1 to 2 so the APK is treated as an update.
+- [x] GNOME extension metadata version increased from 1 to 2.
+- [x] `scripts/install_linux.sh` now builds the development CLI with the source
+  default version instead of overriding it from `git describe`; the release script
+  still passes the requested release version explicitly.
+- [x] Removed the stale version-mismatch gap from this plan and recorded the bump.
+
+**Verification:**
+
+- [x] Go tests and CLI build pass with the new default version.
+- [x] Android debug and unsigned release builds report `versionName 1.6.0` and
+  `versionCode 2`.
+- [x] The GNOME extension package reports extension version 2.
 
 ---
 
