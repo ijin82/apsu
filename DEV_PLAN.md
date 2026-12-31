@@ -50,7 +50,7 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–6, 8–15:
+Updated after Iterations 1–6, 8–16:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
@@ -165,6 +165,7 @@ Coordination notes:
 - [x] **Iteration 13** — Remove legacy qSync configuration support (manual verification pending).
 - [x] **Iteration 14** — Clear sync history from Android and the desktop (manual verification pending).
 - [x] **Iteration 15** — Bump default CLI, Android, and GNOME extension versions.
+- [x] **Iteration 16** — Align Android Gradle toolchain with Android Studio.
 
 ---
 
@@ -768,6 +769,29 @@ stopping an in-progress sync.
 - [x] Android debug and unsigned release builds report `versionName 1.6.0` and
   `versionCode 2`.
 - [x] The GNOME extension package reports extension version 2.
+
+---
+
+## Iteration 16 — Android Studio Build Toolchain Compatibility (Implemented)
+
+**Goal:** Allow the project to open and sync in the installed Android Studio, which
+supports AGP up to 9.2.1, without regressing the Android build.
+
+**Changes:**
+
+- [x] Downgraded AGP from `9.4.1` to `9.2.1` in
+  `android/gradle/libs.versions.toml`.
+- [x] Updated the Gradle wrapper from `9.6.0` to `9.4.1` (the minimum/default
+  Gradle version for AGP 9.2) and updated the distribution checksum.
+- [x] Regenerated `gradle-wrapper.jar` with the matching wrapper task.
+
+**Verification:**
+
+- [x] Android Studio compatibility error no longer applies: the project uses AGP
+  9.2.1 and Gradle 9.4.1.
+- [x] `testDebugUnitTest assembleDebug` passes with the downgraded toolchain.
+- [x] The full `./scripts/test.sh` suite passes; signed release packaging still
+  requires valid signing credentials in `android/local.properties`.
 
 ---
 
