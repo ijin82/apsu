@@ -1,0 +1,233 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+    buildDavUri,
+    cleanSyncPath,
+    getDefaultForbiddenSyncPaths,
+    getDeviceHeaderTitle,
+    getDeviceStatusLabel,
+    getDevicesCacheKey,
+    getIndicatorIconState,
+    getPanelHeaderText,
+    getQuickToggleState,
+    isDeviceSyncing,
+    isForbiddenSyncPath,
+    isValidHost,
+    normalizePort,
+    parseDevicesJson,
+    parseDevicesResult,
+    parsePairResult,
+    parseSyncFoldersJson,
+    parseSyncFoldersResult,
+    summarizeDevices,
+    validateSyncMappings,
+} from '../../gnome-extension/helpers.js';
+
+test('parsePairResult extracts success, server name, and error', () => {
+    assert.deepEqual(
+        parsePairResult([true, 'Phone', '']),
+        {success: true, serverName: 'Phone', errorMsg: ''}
+    );
+    assert.deepEqual(
+        parsePairResult([false, '', 'Invalid PIN']),
+        {success: false, serverName: '', errorMsg: 'Invalid PIN'}
+    );
+    assert.deepEqual(parsePairResult(undefined), {success: false, serverName: '', errorMsg: ''});
+    assert.deepEqual(parsePairResult([]), {success: false, serverName: '', errorMsg: ''});
+});
+
+test('parseDevicesJson returns only object entries', () => {
+    assert.deepEqual(
+        parseDevicesJson('{"not":"array"}'),
+        []
+    );
+    assert.deepEqual(
+        parseDevicesJson('[{"name":"A"},null,"text",{"name":"B"}]'),
+        [{name: 'A'}, {name: 'B'}]
+    );
+    assert.deepEqual(parseDevicesJson('{'), []);
+    assert.deepEqual(parseDevicesJson(''), []);
+    assert.deepEqual(parseDevicesJson(null), []);
+});
+
+test('parseDevicesResult and parseSyncFoldersResult read the first result string', () => {
+    assert.deepEqual(
+        parseDevicesResult(['[{"name":"Phone"}]']),
+        [{name: 'Phone'}]
+    );
+    assert.deepEqual(parseDevicesResult(['{']), []);
+    assert.deepEqual(parseDevicesResult([]), []);
+    assert.deepEqual(parseSyncFoldersResult(['[{"name":"Music","localPath":"/m"}]']), [
+        {name: 'Music', localPath: '/m'},
+    ]);
+    assert.deepEqual(parseSyncFoldersResult(['bad']), []);
+    assert.deepEqual(parseSyncFoldersJson(null), []);
+});
+
+test('summarizeDevices chooses a mounted primary and reports aggregate flags', () => {
+    const devices = [
+        {name: 'Online', isOnline: true},
+        {name: 'Mounted', isOnline: false, isMounted: true},
+        {name: 'Syncing', isOnline: true, isSyncing: true},
+    ];
+    const summary = summarizeDevices(devices);
+    assert.equal(summary.primary.name, 'Mounted');
+    assert.equal(summary.anyMounted, true);
+    assert.equal(summary.anyOnline, true);
+    assert.equal(summary.anySyncing, true);
+
+    assert.deepEqual(summarizeDevices([]), {
+        primary: null,
+        anyMounted: false,
+        anyOnline: false,
+        anySyncing: false,
+    });
+});
+
+test('getQuickToggleState selects labels and action visibility', () => {
+    assert.deepEqual(getQuickToggleState(false, false, '', '', 8484, false), {
+        subtitle: 'Off',
+        statusLabel: 'Daemon stopped',
+        pairAction: false,
+        mountAction: false,
+        openAction: false,
+        unmountAction: false,
+    });
+
+    const mounted = getQuickToggleState(true, true, 'Phone', '192.168.1.5', 8484, true, true);
+    assert.equal(mounted.subtitle, 'Mounted');
+    assert.equal(mounted.statusLabel, 'Phone (192.168.1.5:8484) - Mounted');
+    assert.equal(mounted.openAction, true);
+    assert.equal(mounted.unmountAction, true);
+    assert.equal(mounted.mountAction, false);
+    assert.equal(mounted.pairAction, false);
+
+    const ready = getQuickToggleState(true, true, 'Phone', '192.168.1.5', 8484, false, true);
+    assert.equal(ready.subtitle, 'Phone');
+    assert.equal(ready.statusLabel, 'Phone (192.168.1.5:8484) - Ready');
+    assert.equal(ready.mountAction, true);
+    assert.equal(ready.pairAction, false);
+
+    const unpaired = getQuickToggleState(true, true, 'Phone', '192.168.1.5', 8484, false, false);
+    assert.equal(unpaired.subtitle, 'Pairing Required');
+    assert.equal(unpaired.statusLabel, 'Phone (192.168.1.5:8484) - Pairing Required');
+    assert.equal(unpaired.pairAction, true);
+    assert.equal(unpaired.mountAction, false);
+
+    const searching = getQuickToggleState(true, false, '', '', 8484, false, false);
+    assert.equal(searching.subtitle, 'Searching...');
+    assert.equal(searching.statusLabel, 'Searching for phone on Wi-Fi...');
+    assert.equal(searching.pairAction, false);
+});
+
+test('getIndicatorIconState maps state to icon and style class', () => {
+    assert.deepEqual(
+        getIndicatorIconState({isSyncing: true, anyMounted: true, anyOnline: true}),
+        {iconName: 'emblem-synchronizing-symbolic', styleClass: 'apsu-indicator-mounted'}
+    );
+    assert.deepEqual(
+        getIndicatorIconState({isSyncing: true, anyMounted: false, anyOnline: true}),
+        {iconName: 'emblem-synchronizing-symbolic', styleClass: 'apsu-indicator-online'}
+    );
+    assert.deepEqual(
+        getIndicatorIconState({anyMounted: true}),
+        {iconName: 'drive-harddisk-symbolic', styleClass: 'apsu-indicator-mounted'}
+    );
+    assert.deepEqual(
+        getIndicatorIconState({anyOnline: true}),
+        {iconName: 'phone-symbolic', styleClass: 'apsu-indicator-online'}
+    );
+    assert.deepEqual(
+        getIndicatorIconState(),
+        {iconName: 'phone-symbolic', styleClass: 'apsu-indicator-offline'}
+    );
+});
+
+test('getPanelHeaderText summarizes device state', () => {
+    assert.equal(
+        getPanelHeaderText([{isOnline: true}, {isOnline: false}]),
+        'apsu • 1/2 Online'
+    );
+    assert.equal(getPanelHeaderText([{isMounted: true}]), 'apsu • Mounted');
+    assert.equal(getPanelHeaderText([{isOnline: true, isPaired: true}]), 'apsu • Ready');
+    assert.equal(getPanelHeaderText([{isOnline: true, isPaired: false}]), 'apsu • Pairing Required');
+    assert.equal(getPanelHeaderText([]), 'apsu • Searching Wi-Fi...');
+});
+
+test('device labels, headers, and sync state are derived consistently', () => {
+    assert.equal(getDeviceStatusLabel({isMounted: true, isOnline: true, isPaired: true}), 'Mounted');
+    assert.equal(getDeviceStatusLabel({isOnline: true, isPaired: true}), 'Ready');
+    assert.equal(getDeviceStatusLabel({isOnline: true, isPaired: false}), 'Unpaired');
+    assert.equal(getDeviceStatusLabel({isOnline: false}), 'Offline');
+    assert.equal(getDeviceStatusLabel(null), 'Offline');
+    assert.equal(
+        getDeviceHeaderTitle({name: 'Phone', ip: '192.168.1.5', isOnline: true, isPaired: true}),
+        '📱 Phone (192.168.1.5) • Ready'
+    );
+    assert.equal(isDeviceSyncing({name: 'Phone', isSyncing: true}, new Set()), true);
+    assert.equal(isDeviceSyncing({name: 'Phone'}, new Set(['Phone'])), true);
+    assert.equal(isDeviceSyncing({name: 'Phone'}, new Set()), false);
+});
+
+test('getDevicesCacheKey reacts to device and sync state changes', () => {
+    const devices = [{name: 'Phone', ip: '192.168.1.5', isOnline: true}];
+    const idle = getDevicesCacheKey(devices, new Set());
+    assert.equal(getDevicesCacheKey(devices, new Set()), idle);
+    assert.notEqual(getDevicesCacheKey(devices, new Set(['Phone'])), idle);
+    assert.notEqual(
+        getDevicesCacheKey([{...devices[0], isMounted: true}], new Set()),
+        idle
+    );
+});
+
+test('endpoint helpers build DAV URIs and validate hosts/ports', () => {
+    assert.equal(buildDavUri('192.168.1.5', 8484), 'dav://apsu@192.168.1.5:8484/');
+    assert.equal(buildDavUri('192.168.1.5', 8484, ''), 'dav://192.168.1.5:8484/');
+    assert.equal(isValidHost('192.168.1.5'), true);
+    assert.equal(isValidHost('phone.local'), true);
+    assert.equal(isValidHost('fe80::1'), true);
+    assert.equal(isValidHost('bad host'), false);
+    assert.equal(isValidHost('host;rm -rf'), false);
+    assert.equal(isValidHost(null), false);
+    assert.equal(normalizePort(8484), 8484);
+    assert.equal(normalizePort('9000'), 9000);
+    assert.equal(normalizePort(0), 8484);
+    assert.equal(normalizePort(70000), 8484);
+    assert.equal(normalizePort('nope', 1234), 1234);
+    assert.equal(normalizePort(1.5), 8484);
+});
+
+test('sync mapping helpers protect root and home paths', () => {
+    assert.equal(cleanSyncPath('/mnt/data/'), '/mnt/data');
+    assert.equal(cleanSyncPath(' /mnt/data/// '), '/mnt/data');
+    assert.equal(cleanSyncPath('/'), '/');
+    assert.equal(cleanSyncPath(''), '/');
+
+    const forbidden = getDefaultForbiddenSyncPaths('/home/user');
+    assert.equal(forbidden.has('/'), true);
+    assert.equal(forbidden.has('/home'), true);
+    assert.equal(forbidden.has('/etc'), true);
+    assert.equal(forbidden.has('/home/user'), true);
+    assert.equal(isForbiddenSyncPath('/home/user/', forbidden), true);
+    assert.equal(isForbiddenSyncPath('/etc///', forbidden), true);
+    assert.equal(isForbiddenSyncPath('/mnt/data/', forbidden), false);
+
+    const valid = validateSyncMappings(
+        {Music: ' /home/user/Music ', Notes: '   '},
+        forbidden
+    );
+    assert.deepEqual(valid, {
+        ok: true,
+        forbiddenPath: '',
+        mappings: {Music: '/home/user/Music', Notes: ''},
+    });
+
+    const invalid = validateSyncMappings({Music: '/home/user/'}, forbidden);
+    assert.deepEqual(invalid, {
+        ok: false,
+        forbiddenPath: '/home/user',
+        mappings: {},
+    });
+    assert.deepEqual(validateSyncMappings(null, forbidden), {ok: true, forbiddenPath: '', mappings: {}});
+});

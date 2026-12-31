@@ -10,6 +10,24 @@ import GLib from 'gi://GLib';
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 
+import {
+    buildDavUri,
+    getDefaultForbiddenSyncPaths,
+    getDeviceHeaderTitle,
+    getDevicesCacheKey,
+    getIndicatorIconState,
+    getPanelHeaderText,
+    getQuickToggleState,
+    isDeviceSyncing,
+    isValidHost,
+    normalizePort,
+    parseDevicesResult,
+    parsePairResult,
+    parseSyncFoldersResult,
+    summarizeDevices,
+    validateSyncMappings,
+} from './helpers.js';
+
 const ApsuIface = `
 <node>
   <interface name="org.apsu.Daemon">
@@ -279,12 +297,7 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
                 return;
             }
 
-            let folders = [];
-            try {
-                folders = JSON.parse(result[0]);
-            } catch (e) {
-                folders = [];
-            }
+            const folders = parseSyncFoldersResult(result);
 
             if (folders.length === 0) {
                 const emptyLabel = new St.Label({
@@ -418,22 +431,18 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
     _onSave() {
         if (!this._ext._proxy) return;
         const devName = this._targetDev ? this._targetDev.name : '';
-        const mappings = {};
-        const forbiddenPaths = new Set(['/', '/home', '/etc', '/usr', '/var', '/bin', '/boot', '/root', GLib.get_home_dir()]);
-
+        const entries = {};
         for (const [folderName, entry] of Object.entries(this._entries)) {
-            const path = entry.get_text().trim();
-            if (path) {
-                const clean = path.replace(/\/+$/, '') || '/';
-                if (forbiddenPaths.has(clean)) {
-                    Main.notify('apsu Error', `Cannot map '${clean}'. System roots and home directory cannot be synced.`);
-                    return;
-                }
-            }
-            mappings[folderName] = path;
+            entries[folderName] = entry.get_text();
+        }
+        const forbiddenPaths = getDefaultForbiddenSyncPaths(GLib.get_home_dir());
+        const validation = validateSyncMappings(entries, forbiddenPaths);
+        if (!validation.ok) {
+            Main.notify('apsu Error', `Cannot map '${validation.forbiddenPath}'. System roots and home directory cannot be synced.`);
+            return;
         }
 
-        this._ext._proxy.SetSyncFolderMappingsRemote(devName, JSON.stringify(mappings), () => {
+        this._ext._proxy.SetSyncFolderMappingsRemote(devName, JSON.stringify(validation.mappings), () => {
             if (this._ext) {
                 this._ext._refreshStatus();
             }
@@ -507,46 +516,23 @@ class ApsuQuickToggle extends QuickSettings.QuickMenuToggle {
 
     updateState(active, phoneFound, phoneName, phoneIP, phonePort, isMounted, isPaired = false) {
         this.checked = active;
-
-        if (!active) {
-            this.subtitle = 'Off';
-            this._statusLabel.label.text = 'Daemon stopped';
-            this._pairAction.visible = false;
-            this._mountAction.visible = false;
-            this._openAction.visible = false;
-            this._unmountAction.visible = false;
-            return;
-        }
-
-        // Show Pair action only when pairing is actually required
-        this._pairAction.visible = phoneFound && !isMounted && !isPaired;
+        const state = getQuickToggleState(
+            active,
+            phoneFound,
+            phoneName,
+            phoneIP,
+            phonePort,
+            isMounted,
+            isPaired
+        );
+        this.subtitle = state.subtitle;
+        this._statusLabel.label.text = state.statusLabel;
+        this._pairAction.visible = state.pairAction;
+        this._mountAction.visible = state.mountAction;
+        this._openAction.visible = state.openAction;
+        this._unmountAction.visible = state.unmountAction;
         if (this._pairAction.label) {
             this._pairAction.label.text = '🤝 Pair Phone...';
-        }
-
-        if (isMounted) {
-            this.subtitle = 'Mounted';
-            this._statusLabel.label.text = `${phoneName} (${phoneIP}:${phonePort}) - Mounted`;
-            this._mountAction.visible = false;
-            this._openAction.visible = true;
-            this._unmountAction.visible = true;
-        } else if (phoneFound) {
-            if (isPaired) {
-                this.subtitle = phoneName || 'Ready';
-                this._statusLabel.label.text = `${phoneName} (${phoneIP}:${phonePort}) - Ready`;
-            } else {
-                this.subtitle = 'Pairing Required';
-                this._statusLabel.label.text = `${phoneName} (${phoneIP}:${phonePort}) - Pairing Required`;
-            }
-            this._mountAction.visible = isPaired;
-            this._openAction.visible = false;
-            this._unmountAction.visible = false;
-        } else {
-            this.subtitle = 'Searching...';
-            this._statusLabel.label.text = 'Searching for phone on Wi-Fi...';
-            this._mountAction.visible = false;
-            this._openAction.visible = false;
-            this._unmountAction.visible = false;
         }
     }
 });
@@ -773,7 +759,7 @@ export default class ApsuExtension extends Extension {
                 if (callback) callback(false, '', err ? err.message : 'Unknown error');
                 return;
             }
-            const [success, serverName, errorMsg] = result;
+            const {success, serverName, errorMsg} = parsePairResult(result);
             if (success) {
                 this._refreshStatus();
             }
@@ -822,18 +808,17 @@ export default class ApsuExtension extends Extension {
         // Also force-unmount any dav mounts for apsu in user session safely
         try {
             if (this._lastDevices && this._lastDevices.length > 0) {
-                const ipRegex = /^[a-zA-Z0-9.:%-]+$/;
                 const launcher = new Gio.SubprocessLauncher({
                     flags: Gio.SubprocessFlags.NONE,
                 });
                 this._lastDevices.forEach(d => {
-                    if (d.ip && ipRegex.test(d.ip)) {
-                        const port = Number.isInteger(d.port) && d.port > 0 && d.port <= 65535 ? d.port : 8484;
+                    if (isValidHost(d.ip)) {
+                        const port = normalizePort(d.port);
                         try {
-                            launcher.spawnv(['gio', 'mount', '-u', '-f', `dav://apsu@${d.ip}:${port}/`]);
+                            launcher.spawnv(['gio', 'mount', '-u', '-f', buildDavUri(d.ip, port)]);
                         } catch (err) {}
                         try {
-                            launcher.spawnv(['gio', 'mount', '-u', '-f', `dav://${d.ip}:${port}/`]);
+                            launcher.spawnv(['gio', 'mount', '-u', '-f', buildDavUri(d.ip, port, '')]);
                         } catch (err) {}
                     }
                 });
@@ -961,13 +946,7 @@ export default class ApsuExtension extends Extension {
                 return;
             }
 
-            let devices = [];
-            try {
-                devices = JSON.parse(result[0]);
-            } catch (e) {
-                devices = [];
-            }
-            this._updateUIState(devices);
+            this._updateUIState(parseDevicesResult(result));
         });
     }
 
@@ -983,12 +962,11 @@ export default class ApsuExtension extends Extension {
                 }
             });
         }
-        const anyMounted = devices.some(d => d.isMounted);
-        const anyOnline = devices.some(d => d.isOnline);
-        const isAnySyncing = devices.some(d => d.isSyncing) || (this._syncingDevices && this._syncingDevices.size > 0);
-
-        // Find primary device for quick toggle
-        const primary = devices.find(d => d.isMounted) || devices.find(d => d.isOnline) || (devices.length > 0 ? devices[0] : null);
+        const summary = summarizeDevices(devices);
+        const anyMounted = summary.anyMounted;
+        const anyOnline = summary.anyOnline;
+        const isAnySyncing = summary.anySyncing || (this._syncingDevices && this._syncingDevices.size > 0);
+        const primary = summary.primary;
 
         if (primary && primary.ip) {
             this._phoneIP = primary.ip;
@@ -1015,36 +993,16 @@ export default class ApsuExtension extends Extension {
         if (!this._icon || !this._menuHeader) return;
 
         this._icon.style_class = 'system-status-icon';
-        if (isAnySyncing) {
-            this._icon.icon_name = 'emblem-synchronizing-symbolic';
-            this._icon.add_style_class_name(anyMounted ? 'apsu-indicator-mounted' : 'apsu-indicator-online');
-        } else if (anyMounted) {
-            this._icon.icon_name = 'drive-harddisk-symbolic';
-            this._icon.add_style_class_name('apsu-indicator-mounted');
-        } else if (anyOnline) {
-            this._icon.icon_name = 'phone-symbolic';
-            this._icon.add_style_class_name('apsu-indicator-online');
-        } else {
-            this._icon.icon_name = 'phone-symbolic';
-            this._icon.add_style_class_name('apsu-indicator-offline');
-        }
+        const iconState = getIndicatorIconState({isSyncing: isAnySyncing, anyMounted, anyOnline});
+        this._icon.icon_name = iconState.iconName;
+        this._icon.add_style_class_name(iconState.styleClass);
 
         // Update Top Bar Header (clean & static to avoid flicker)
-        if (devices.length > 1) {
-            const onlineCount = devices.filter(d => d.isOnline).length;
-            this._menuHeader.label.text = `apsu • ${onlineCount}/${devices.length} Online`;
-        } else if (anyMounted) {
-            this._menuHeader.label.text = 'apsu • Mounted';
-        } else if (anyOnline) {
-            const anyPaired = devices.some(d => d.isOnline && d.isPaired);
-            this._menuHeader.label.text = anyPaired ? 'apsu • Ready' : 'apsu • Pairing Required';
-        } else {
-            this._menuHeader.label.text = 'apsu • Searching Wi-Fi...';
-        }
+        this._menuHeader.label.text = getPanelHeaderText(devices);
 
         // 3. Render Devices in Menu with cache key check to eliminate flicker
         if (this._devicesSection) {
-            const newKey = JSON.stringify(devices.map(d => `${d.name}_${d.ip}_${d.isOnline}_${d.isMounted}_${d.isPaired}_${d.hasSyncFolders}_${d.isSyncing || (this._syncingDevices && this._syncingDevices.has(d.name))}`));
+            const newKey = getDevicesCacheKey(devices, this._syncingDevices);
             if (newKey !== this._renderedDevicesKey) {
                 this._renderedDevicesKey = newKey;
                 this._devicesSection.removeAll();
@@ -1062,15 +1020,8 @@ export default class ApsuExtension extends Extension {
     }
 
     _addDeviceMenuItems(section, dev) {
-        let statusText = 'Offline';
-        if (dev.isMounted) {
-            statusText = 'Mounted';
-        } else if (dev.isOnline) {
-            statusText = dev.isPaired ? 'Ready' : 'Unpaired';
-        }
-
-        const isThisSyncing = !!dev.isSyncing || (this._syncingDevices && this._syncingDevices.has(dev.name));
-        const headerTitle = `📱 ${dev.name} (${dev.ip}) • ${statusText}`;
+        const isThisSyncing = isDeviceSyncing(dev, this._syncingDevices);
+        const headerTitle = getDeviceHeaderTitle(dev);
         const headerItem = new PopupMenu.PopupMenuItem(headerTitle, {reactive: false});
         section.addMenuItem(headerItem);
 
@@ -1209,7 +1160,7 @@ export default class ApsuExtension extends Extension {
     openDeviceInFileManager(name, ip, port) {
         const targetIP = ip || this._phoneIP || '192.168.3.40';
         const targetPort = port || this._phonePort || 8484;
-        const uri = `dav://apsu@${targetIP}:${targetPort}/`;
+        const uri = buildDavUri(targetIP, targetPort);
         try {
             Gio.AppInfo.launch_default_for_uri(uri, null);
         } catch (e) {

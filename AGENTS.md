@@ -165,6 +165,9 @@ cd cli && gofmt -l . && go vet ./... && go test ./...
 # Language policy audit (fails on non-English text outside localized strings)
 ./scripts/check_language.sh
 
+# GNOME extension pure-helper tests
+node --test tests/gnome-extension/helpers.test.mjs
+
 # Android unit tests and debug build (requires Android SDK/JDK)
 cd android && ./gradlew testDebugUnitTest assembleDebug
 

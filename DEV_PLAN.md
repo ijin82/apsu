@@ -50,14 +50,14 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–4 and 13:
+Updated after Iterations 1–5 and 13:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
 | `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 87.4%; auth 94.4%, server 87.8%, storage 93.1%, discovery 95.8%, cmd/server 33.3% |
 | `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 70.0%; client 89.1%, dbus 39.9%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 87.5%, cmd/apsu 21.1% |
 | `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug` | `ApsuConfigCodecTest`, `FolderPolicyTest` (15 JVM tests) | coverage not measured yet (JaCoCo planned) |
-| `gnome-extension/` | GJS; `package_gnome_extension.sh` | None | 0% automated |
+| `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests | `helpers.test.mjs` (11 Node tests) | coverage not measured yet (Node coverage planned) |
 | `scripts/` | Bash | None | 0% automated |
 
 Known gaps:
@@ -66,8 +66,8 @@ Known gaps:
   D-Bus/systemd/GVfs/network scenarios are verified manually.
 - Android UI, SAF, foreground-service lifecycle, and JNI remain manual; pure config
   and folder-policy logic is now covered by JVM unit tests.
-- GNOME extension logic is monolithic in `extension.js`; pure helpers are not
-  separated from GNOME Shell-specific code.
+- GNOME Shell UI, D-Bus integration, dialogs, and version compatibility remain
+  manual; pure extension logic is now covered by Node tests.
 - There is no single documented test command or CI quality gate covering all
   components.
 - Default CLI/Android version strings (`1.4.1`) do not match the latest git tag
@@ -104,7 +104,7 @@ Initial targets (to be revisited after Iterations 2–5 establish the real basel
 | `core/` | `go test -cover` | total 87.4%; auth 94.4%, server 87.8%, storage 93.1%, discovery 95.8%, cmd/server 33.3% | overall ≥70%; auth ≥90%; server ≥80%; storage ≥80%; discovery/cmd logic covered |
 | `cli/` | `go test -cover` | total 70.0%; client 89.1%, dbus 39.9%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 87.5%, cmd/apsu 21.1% | overall ≥60%; sync ≥80%; keyring ≥75%; client/mount ≥60%; dbus/discovery/cmd >0% |
 | `android/` | JUnit (JaCoCo added in Iteration 12) | 15 JVM tests; coverage not measured yet | pure Kotlin logic ≥70%; UI/device flows manual |
-| `gnome-extension/` | Node test runner coverage (to be added) | 0% (no tests) | extracted helper modules ≥70%; Shell UI manual |
+| `gnome-extension/` | Node test runner (coverage in Iteration 12) | 11 helper tests; coverage not measured yet | extracted helper modules ≥70%; Shell UI manual |
 | `scripts/` | shellcheck + script tests (to be added) | 0% | critical argument/path-safety logic tested; destructive paths dry-run |
 
 Example coverage commands:
@@ -149,7 +149,7 @@ Coordination notes:
 - [x] **Iteration 2** — Core (`core/`) automated test coverage (manual verification pending).
 - [x] **Iteration 3** — CLI/daemon (`cli/`) automated test coverage (manual verification pending).
 - [x] **Iteration 4** — Android unit-test foundation and pure-logic extraction (manual verification pending).
-- [ ] **Iteration 5** — GNOME extension testability.
+- [x] **Iteration 5** — GNOME extension testability (manual verification pending).
 - [ ] **Iteration 6** — Unified test runner and CI quality gate.
 - [ ] **Iteration 7** — Cross-component manual verification pass (device + GNOME 45–48).
 - [ ] **Iteration 8** — Sync sources through symlinked folders (BUG-1).
@@ -331,28 +331,32 @@ changing user-facing localization content.
 
 ---
 
-## Iteration 5 — GNOME Extension Testability (Planned)
+## Iteration 5 — GNOME Extension Testability (Implemented; manual verification pending)
 
 **Goal:** Separate pure extension logic from GNOME Shell bindings and add tests.
 
 **Changes:**
 
-- [ ] Extract pure helpers from `extension.js` into an importable module:
-  D-Bus result parsing, device/folder JSON parsing, state/icon/label selection,
-  endpoint/URI construction, and sync-mapping transformations.
-- [ ] Add Node built-in tests (`node --test`) for the helper module, with no GNOME
-  Shell dependency.
-- [ ] Keep UI lifecycle and signal cleanup logic in `extension.js`; verify manually.
-- [ ] Update packaging if new module files must be included in the extension ZIP.
-- [ ] Add manual checks per GNOME version/top-bar/Quick Settings behavior to
+- [x] Extract pure helpers into `gnome-extension/helpers.js`: pair/device/folder
+  D-Bus result parsing, device summary/primary selection, Quick Settings and
+  indicator state, panel/device labels, cache keys, DAV URI/host/port helpers, and
+  sync-mapping validation/forbidden-path handling.
+- [x] Refactor `extension.js` to import and use the helpers while keeping all widgets,
+  dialogs, signal lifecycle, and D-Bus proxy handling in place.
+- [x] Add 11 Node built-in tests in `tests/gnome-extension/helpers.test.mjs`, with no
+  GNOME Shell dependency. Root `package.json` provides `npm run test:extension`.
+- [x] Update `scripts/package_gnome_extension.sh` to require/include `helpers.js`
+  (`--extra-source=helpers.js` for `gnome-extensions pack` and the ZIP fallback)
+  and document the test command in `AGENTS.md` and `gnome-extension/README.md`.
+- [x] Add manual checks for top-bar/Quick Settings/dialog/sync behavior to
   `MANUAL_TESTS.md`.
 
 **Verification:**
 
-- [ ] `node --test` passes for the helper module once the test setup exists.
-- [ ] `./scripts/package_gnome_extension.sh` produces a valid ZIP containing all
-  modules.
-- [ ] Manual test on GNOME 45–48 (or available versions): extension loads without
+- [x] `node --test tests/gnome-extension/helpers.test.mjs` passes (11 tests).
+- [x] `./scripts/package_gnome_extension.sh` produces a valid ZIP containing
+  `metadata.json`, `extension.js`, `helpers.js`, and `stylesheet.css`.
+- [ ] Manual test on GNOME 45–48 (or available versions): extension reloads without
   errors and dialogs/mount/sync flows work.
 
 ---

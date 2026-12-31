@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:extension": "node --test tests/gnome-extension/helpers.test.mjs"
+  }
+}

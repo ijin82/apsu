@@ -207,6 +207,21 @@ Test on each GNOME Shell version available (target range 45–48).
   imports, English UI text) — check with the packaging script and reviewer
   checklist.
 
+### Iteration 5 — GNOME Extension Coverage Manual-Only Checks
+- [ ] After reloading the extension, the top-bar indicator and Quick Settings tile
+  still show the correct state for offline, discovered, paired, mounted, and
+  syncing devices.
+- [ ] Pair Phone dialog still accepts a valid 6-digit PIN and shows the server name;
+  a wrong PIN shows the daemon error.
+- [ ] Device submenu entries (Open in Files, Mount, Unmount, Pair/Re-pair, Sync Now,
+  Sync Settings) still appear in the correct states.
+- [ ] Sync Settings lists folders, rejects `/`, `/home`, and the home directory with
+  the error notification, and saves valid mappings through the daemon.
+- [ ] Disabling/enabling the extension (or logging out/in) leaves no duplicate
+  indicator, stale menu items, timers, or D-Bus signal handlers.
+- [ ] The extension ZIP contains `metadata.json`, `extension.js`, `helpers.js`, and
+  `stylesheet.css`; installing it in GNOME Shell succeeds.
+
 ---
 
 ## 5. End-to-End Desktop ↔ Phone Flows

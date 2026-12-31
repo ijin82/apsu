@@ -68,6 +68,21 @@ gnome-extensions pack --force --out-dir=.. .
 
 ---
 
+## Development & Tests
+
+Pure extension logic (D-Bus result/JSON parsing, state/icon selection, DAV URI
+construction, sync-mapping validation) lives in `helpers.js`, separate from the
+GNOME Shell widgets. Run the helper tests with Node:
+
+```bash
+node --test tests/gnome-extension/helpers.test.mjs
+```
+
+The extension itself is tested manually in a GNOME Shell session; see the project
+`MANUAL_TESTS.md`.
+
+---
+
 ## License
 
 This extension is free and open-source software distributed under the terms of the **MIT License**.
