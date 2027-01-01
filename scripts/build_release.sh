@@ -80,7 +80,7 @@ mkdir -p "${STAGING_DIR}"
 
 cp "${ROOT_DIR}/cli/apsu" "${STAGING_DIR}/apsu"
 cp "${APK_PATH}" "${STAGING_DIR}/${PACKAGE_NAME}.apk"
-cp -r "${ROOT_DIR}/gnome-extension" "${STAGING_DIR}/gnome-extension"
+cp -R "${ROOT_DIR}/gnome-extension" "${STAGING_DIR}/gnome-extension"
 cp "${ROOT_DIR}/scripts/install_linux.sh" "${STAGING_DIR}/install.sh"
 chmod +x "${STAGING_DIR}/install.sh" "${STAGING_DIR}/apsu"
 

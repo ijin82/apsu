@@ -41,7 +41,7 @@ The project is a monorepo with four runtime components plus build/install script
 | `cli/` | Go | `apsu` command-line client and the `org.apsu.Daemon` D-Bus user service: discovery, pairing, GVfs mounting, sync engine, keyring-backed client config, systemd user-service management. |
 | `android/` | Kotlin + Jetpack Compose | Native Android app: Compose UI, foreground `ApsuService`, SAF folder selection, JNI calls through `ApsuBridge`, localized resources. |
 | `gnome-extension/` | JavaScript (GJS) | GNOME Shell 45–48 extension: top-bar indicator, Quick Settings toggle, discovery/status polling, PIN and sync-settings dialogs, D-Bus calls to the daemon. |
-| `scripts/` | Bash | Native core cross-build, release packaging, GNOME extension packaging, and Linux installation. |
+| `scripts/` | Bash | Native core cross-build, release packaging, GNOME extension packaging, selective component build/install, and Linux installation. |
 
 Rules:
 

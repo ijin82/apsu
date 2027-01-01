@@ -84,7 +84,56 @@ cd android
 ```
 Debug output is generated at `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-### 3. Install Linux Desktop Suite (CLI, Daemon & GNOME Extension)
+### 3. Build and Install Selected Components
+
+Use `scripts/build_components.sh` to build and install only the components you need. Running it without arguments opens an interactive selection menu:
+
+```bash
+./scripts/build_components.sh
+```
+
+Components:
+
+- `cli` — build and install the Linux CLI binary into `~/.local/bin/apsu`.
+- `service` — install and restart the systemd user daemon (also installs `cli`).
+- `extension` — install the GNOME Shell extension.
+- `android-native` — build `libapsuserver.so` for the selected Android ABI(s) via Docker.
+- `android` — build the Android APK (automatically builds `android-native` when its ABI is missing).
+
+Examples:
+
+```bash
+# Linux daemon service and GNOME extension only, without building Android:
+./scripts/build_components.sh service extension
+
+# Equivalent non-interactive component list:
+./scripts/build_components.sh --components service,extension
+
+# Android APK using release signing when configured, otherwise debug:
+./scripts/build_components.sh android
+
+# Build a release APK and install it on a connected device via adb:
+./scripts/build_components.sh android --android-variant release --install-apk
+
+# Build the native core for all Android ABIs:
+./scripts/build_components.sh android-native --android-abi all
+```
+
+`android` uses release signing when `android/local.properties` defines valid
+`RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, and `RELEASE_KEY_ALIAS` values and
+the keystore exists; otherwise `--android-variant auto` builds a debug APK. The
+`--install-apk` option is explicit and is the only way the script installs an APK
+over an attached device.
+
+The lower-level `scripts/install_linux.sh` also accepts selected Linux components:
+
+```bash
+./scripts/install_linux.sh install extension
+./scripts/install_linux.sh install service extension
+./scripts/install_linux.sh uninstall service
+```
+
+### 4. Install the Full Linux Desktop Suite (CLI, Daemon & GNOME Extension)
 
 A single installation script handles compiling the CLI, installing the systemd user service, and deploying the GNOME Shell extension:
 
@@ -106,7 +155,7 @@ To uninstall and remove all desktop components:
 ./scripts/install_linux.sh uninstall
 ```
 
-### 4. Managing the Background Service (Daemon)
+### 5. Managing the Background Service (Daemon)
 
 Apsu runs a background D-Bus daemon that manages device discovery, automatic sync, and GVfs mounting. You can control the service using convenient built-in CLI commands without needing root or `sudo`:
 

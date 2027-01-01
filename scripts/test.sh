@@ -92,7 +92,7 @@ run_go_tests() {
     rm -f "${profile}"
 }
 
-# shellcheck disable=SC2317
+# shellcheck disable=SC2317,SC2329
 check_shell_syntax() {
     local file
     for file in scripts/*.sh; do

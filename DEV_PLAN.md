@@ -825,6 +825,46 @@ each update.
 
 ---
 
+## Iteration 18 — Selective Component Build and Install Script (Implemented; manual verification pending)
+
+**Goal:** Let the user build and install only the Apsu components they need,
+without forcing an Android build when only the Linux service or GNOME extension
+changed.
+
+**Changes:**
+
+- [x] Added `scripts/build_components.sh`, which accepts component names (or opens
+  an interactive numbered menu) and supports `cli`, `service`, `extension`,
+  `android-native`, and `android`. It automatically adds `cli` for `service` and
+  `android-native` when the requested Android ABI library is missing.
+- [x] The Android component honors release signing from `android/local.properties`
+  and the referenced keystore, falls back to a debug APK in `auto` mode, and only
+  installs an APK to a device when `--install-apk` is passed explicitly.
+- [x] Extended `scripts/install_linux.sh` to accept selected `cli`, `service`, and
+  `extension` components for both install and uninstall; no arguments still selects
+  all components, preserving release-package behavior.
+- [x] Updated `README.md` and `MANUAL_TESTS.md` with the new workflow and checks.
+- [x] Added Bats coverage for component listing, invalid selection, non-interactive
+  selection failure, and extension-only installation.
+
+**Verification:**
+
+- [x] Shell script syntax checks (`bash -n`) pass.
+- [x] Language policy audit passes.
+- [x] Bats tests pass locally (6 tests) and ShellCheck 0.12 reports no issues.
+- [x] The interactive menu was verified in an isolated `HOME` with fake
+  GNOME/systemd commands; selecting `service` and `extension` also installed the
+  CLI and skipped Android.
+- [x] `./scripts/build_components.sh service extension` rebuilt and installed the
+  CLI, restarted the systemd user unit, and copied/reloaded the extension on the
+  real desktop; the Android APK timestamp was unchanged.
+- [ ] Manual: run the interactive menu on a real GNOME session, select `service` and
+  `extension`, and confirm only the CLI, systemd unit, and extension are installed.
+- [ ] Manual: verify the Android component with valid signing keys and a connected
+  device, including the explicit `--install-apk` flow.
+
+---
+
 ## Backlog / Ideas (Not Yet Scheduled)
 
 - [ ] Audit and document the versioning/release process across CLI, Android, GNOME

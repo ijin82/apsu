@@ -252,6 +252,15 @@ Test on each GNOME Shell version available (target range 45–48).
   strings shown by CLI, Android app, and extension are consistent.
 - [ ] `scripts/install_linux.sh install` deploys CLI, systemd unit, and extension;
   `uninstall` removes them cleanly without removing unrelated user data.
+- [ ] `scripts/build_components.sh` interactive selection builds and installs only
+  the chosen components; selecting `service` and `extension` skips Android and
+  installs the CLI, systemd unit, and extension.
+- [ ] `scripts/build_components.sh android` builds the APK (and the native core when
+  its ABI is missing); `--install-apk` installs the result on a connected device
+  only when explicitly requested.
+- [ ] `scripts/install_linux.sh install extension` installs only the extension, and
+  `uninstall extension` removes only the extension while leaving the CLI, systemd
+  unit, and Apsu user configuration untouched.
 - [ ] Application works with no internet connection (local LAN only).
 - [ ] English-only source policy: no Russian prose outside locale resources; both
   English and Russian localized UIs remain complete.
