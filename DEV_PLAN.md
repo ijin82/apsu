@@ -846,6 +846,8 @@ changed.
 - [x] Updated `README.md` and `MANUAL_TESTS.md` with the new workflow and checks.
 - [x] Added Bats coverage for component listing, invalid selection, non-interactive
   selection failure, and extension-only installation.
+- [x] Documented in `README.md` that `shellcheck` and `bats` must be installed
+  separately for the full local test run.
 
 **Verification:**
 

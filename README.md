@@ -206,9 +206,19 @@ Run all automated checks with the unified local runner:
 It runs the language-policy audit, Go formatting/vet/race tests with coverage
 thresholds for `core` and `cli`, GNOME extension helper tests with Node coverage
 thresholds, and Android unit tests/debug build with a JaCoCo report and floor.
-Shell script checks use shellcheck and Bats when available. Missing toolchains are
-reported as `SKIP` with a reason; any executed failure makes the script exit
-non-zero.
+The shell script checks require the `shellcheck` and `bats` packages to be installed
+separately; they are not bundled with the project. Install them before running the
+suite to avoid skipped checks:
+
+```bash
+# Debian, Ubuntu, ALT Linux, and other apt-based distributions:
+sudo apt-get update
+sudo apt-get install -y shellcheck bats
+```
+
+If your package mirror is unavailable or rejects plain HTTP, configure a working
+HTTPS mirror in your package manager and retry. Missing toolchains are reported as
+`SKIP` with a reason; any executed failure makes the script exit non-zero.
 
 The same checks run in GitHub Actions via `.github/workflows/ci.yml`, which also
 runs bounded Go fuzz targets and uploads coverage artifacts. CI does not upload APKs
