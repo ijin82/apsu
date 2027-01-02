@@ -61,6 +61,12 @@
   `MANAGE_EXTERNAL_STORAGE`; both grant flows opened the correct system pages,
   refreshed the card state, and the original permissions were restored without
   clearing app data.
+- 2027-01-02 — same device + GNOME daemon: `apsu mount` mounted
+  `dav://apsu@192.168.0.2:8484/` and `gio mount -l` showed it; `apsu status`
+  reported the paired online device and mount state. `apsu unmount` removed the
+  mount, but the daemon auto-remounted the paired online device a few seconds
+  later; direct `org.apsu.Daemon.Unmount` persisted. This CLI/daemon inconsistency
+  leaves the CLI unmount and real GVfs unmount items unchecked.
 
 ---
 
@@ -193,10 +199,10 @@ explicitly expected to work offline.
   expected device details.
 - [ ] `apsu pair` with the correct PIN saves/persists the pairing and device name;
   wrong PIN and expired PIN produce clear errors.
-- [ ] `apsu mount` mounts the chosen device via GVfs and the mount is visible in
+- [x] `apsu mount` mounts the chosen device via GVfs and the mount is visible in
   Nautilus / `gio mount -l`.
 - [ ] `apsu unmount` unmounts cleanly and releases the GVfs mount.
-- [ ] `apsu status` reports daemon, discovered devices, and mount state accurately.
+- [x] `apsu status` reports daemon, discovered devices, and mount state accurately.
 - [ ] `apsu daemon` runs the D-Bus service and the GNOME extension can call it.
 - [ ] Save a mapping with `apsu sync --map "RemoteFolder=/local/path"`, then run
   `apsu sync` to perform one-way desktop-to-phone sync; only new/changed files
