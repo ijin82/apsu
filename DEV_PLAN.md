@@ -188,7 +188,7 @@ Coordination notes:
 - [x] **Iteration 31** — Reject ambiguous shared-folder names before routing sync (device verification pending).
 - [x] **Iteration 32** — Report incomplete sync consistently across clients (live verification pending).
 - [x] **Iteration 33** — Preserve Android configuration edits when revoking devices (device verification pending).
-- [ ] **Iteration 34** — Clean up Android foreground state on server startup failure.
+- [x] **Iteration 34** — Clean up Android foreground state on server startup failure (device verification pending).
 - [ ] **Iteration 35** — Bind GNOME sync-history translations to the extension.
 - [ ] **Iteration 36** — Show GNOME mapping-save success only after confirmation.
 - [ ] **Iteration 37** — Reconcile GNOME sync state on rejected or completed requests.
@@ -1412,6 +1412,12 @@ Android uses one revocation path for the current runtime state and reports a
 failed write. The native manager reloads the current file inside revocation,
 even when its timestamp is unchanged. Go and Android regression tests passed
 in the unified suite, and the ARM64 library and debug APK were rebuilt.
+
+### Iteration 34 — Implemented
+
+Android serializes native start/stop off the main thread and cleans up failed
+starts. An mDNS error is degraded discovery rather than listener failure. The
+unified suite passed and the ARM64 library and debug APK were rebuilt.
 
 ---
 

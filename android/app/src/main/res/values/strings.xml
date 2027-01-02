@@ -75,6 +75,7 @@
     <string name="dialog_root_storage_error">Cannot set the entire root storage as a sync target!</string>
     <string name="dialog_share_name_error">Choose a unique folder name without slashes. A single dot or two dots are not allowed.</string>
     <string name="revoke_device_error">Could not revoke this device. Please try again.</string>
+    <string name="server_start_failed">Could not start the server. Check that at least one folder is shared and try again.</string>
     <string name="btn_add">Add</string>
     <string name="btn_cancel">Cancel</string>
 

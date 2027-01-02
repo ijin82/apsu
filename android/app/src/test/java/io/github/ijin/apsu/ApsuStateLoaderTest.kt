@@ -162,11 +162,13 @@ class ApsuStateLoaderTest {
         private val engine: ApsuEngineState = ApsuEngineState(true, "arm64-v8a"),
         private val onCall: () -> Unit = {},
         private val running: Boolean = false,
-        private val onRevoke: (String) -> Boolean = { true }
+        private val onRevoke: (String) -> Boolean = { true },
+        private val onInit: () -> Boolean = { true },
+        private val onStart: () -> Boolean = { true }
     ) : ApsuNativeApi {
         override fun engineState(): ApsuEngineState = engine.also { onCall() }
-        override fun initEngine(configDir: String): Boolean = true.also { onCall() }
-        override fun startServer(): Boolean = true.also { onCall() }
+        override fun initEngine(configDir: String): Boolean = onInit().also { onCall() }
+        override fun startServer(): Boolean = onStart().also { onCall() }
         override fun stopServer() = onCall()
         override fun isServerRunning(): Boolean = running.also { onCall() }
         override fun getStatusJSON(): String? = statusJSON.also { onCall() }
@@ -176,6 +178,17 @@ class ApsuStateLoaderTest {
         override fun refreshDiscovery(): Boolean = true.also { onCall() }
         override fun generatePIN(): String? = "123456".also { onCall() }
         override fun revokeDevice(token: String): Boolean = onRevoke(token).also { onCall() }
+    }
+
+    @Test
+    fun serviceStartupHonorsInitializationFailureAndStop() {
+        val initFailure = FakeNative(onInit = { false }, onStart = { error("Must not start") })
+        assertFalse(startServiceEngine(initFailure, "config") { true })
+        var wanted = true
+        val stopped = FakeNative(onInit = { wanted = false; true }, onStart = { error("Must not start") })
+        assertFalse(startServiceEngine(stopped, "config") { wanted })
+        assertFalse(startServiceEngine(FakeNative(onStart = { false }), "config") { true })
+        assertTrue(startServiceEngine(FakeNative(), "config") { true })
     }
 
     @Test

@@ -75,6 +75,7 @@
     <string name="dialog_root_storage_error">Нельзя выбрать всё хранилище как папку синхронизации!</string>
     <string name="dialog_share_name_error">Выберите уникальное имя папки без косых черт. Имя не может состоять из одной или двух точек.</string>
     <string name="revoke_device_error">Не удалось отозвать доступ устройства. Попробуйте ещё раз.</string>
+    <string name="server_start_failed">Не удалось запустить сервер. Убедитесь, что открыта хотя бы одна общая папка, и попробуйте снова.</string>
     <string name="btn_add">Добавить</string>
     <string name="btn_cancel">Отмена</string>
 

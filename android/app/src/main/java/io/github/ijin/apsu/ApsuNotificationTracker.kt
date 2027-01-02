@@ -36,6 +36,10 @@ class ApsuServiceState {
     fun canHandleNetworkChange(): Boolean = running
 }
 
+internal fun startServiceEngine(native: ApsuNativeApi, configDir: String, stillWanted: () -> Boolean): Boolean {
+    return stillWanted() && native.initEngine(configDir) && stillWanted() && native.startServer()
+}
+
 data class SyncNotificationText(
     val resourceId: Int,
     val args: List<Any> = emptyList()

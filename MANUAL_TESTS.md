@@ -597,6 +597,18 @@ upgrade behavior.
   list, then revoke the PC before restarting the server. The new name and
   folder list survive reopening the app, and the PC must pair again.
 
+## Follow-Up Review — Iteration 34: Android Server Startup
+
+- [x] **Automated:** `ApsuStateLoaderTest.serviceStartupHonorsInitializationFailureAndStop`
+  verifies that initialization failure and cancellation do not start the listener,
+  that listener failure is reported, and that successful startup returns success.
+- [ ] Remove all shares from a test installation and tap Start. An error appears,
+  the foreground notification disappears, and the service does not hold locks.
+  Add a share and verify startup, then rapidly stop and start several times.
+  The final stopped state has neither a listener nor a foreground notification.
+- [ ] On a test network where mDNS registration fails but the listener can bind,
+  confirm that direct IP access, foreground state and sync keep working.
+
 ---
 
 ## Manual-Only Coverage Matrix (Keep Updated)

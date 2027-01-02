@@ -14,6 +14,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import android.net.wifi.WifiManager
 import android.os.PowerManager
+import android.widget.Toast
 import kotlinx.coroutines.*
 
 class ApsuService : Service() {
@@ -26,8 +27,13 @@ class ApsuService : Service() {
     private var notificationLanguage: String? = null
     private val notificationTracker = NotificationUpdateTracker()
     private val lifecycleState = ApsuServiceState()
+    private var latestStartId = 0
+    private var startJob: Job? = null
 
     companion object {
+        // A newly created service must not start JNI until a previous instance's
+        // queued shutdown has run. This scope outlives an individual service.
+        private val engineScope = CoroutineScope(Dispatchers.IO.limitedParallelism(1) + SupervisorJob())
         const val CHANNEL_ID = "apsu_service_channel_v2"
         const val LEGACY_CHANNEL_ID = "apsu_service_channel"
         const val NOTIFICATION_ID = 1001
@@ -62,7 +68,6 @@ class ApsuService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                lifecycleState.markStopped()
                 // A stop request may arrive through startForegroundService; promote
                 // briefly so the service never sits un-promoted before teardown.
                 startForeground(NOTIFICATION_ID, buildNotification())
@@ -77,8 +82,29 @@ class ApsuService : Service() {
                 startForeground(NOTIFICATION_ID, buildNotification())
                 notificationTracker.prime(getLocalizedContext().getString(R.string.notification_text))
                 acquireLocks()
-                serviceScope.launch {
-                    startServer()
+                latestStartId = startId
+                startJob?.cancel()
+                startJob = engineScope.launch {
+                    val started = try {
+                        startServiceEngine(ApsuNative, filesDir.absolutePath) {
+                            isActive && lifecycleState.canHandleNetworkChange()
+                        }
+                    } catch (t: Throwable) {
+                        android.util.Log.e("ApsuNative", "Failed to start server", t)
+                        false
+                    }
+                    withContext(Dispatchers.Main.immediate) {
+                        if (latestStartId != startId || !lifecycleState.canHandleNetworkChange()) return@withContext
+                        if (started) {
+                            startKeepAlive()
+                            startSyncStatusUpdates()
+                        } else {
+                            Toast.makeText(getLocalizedContext(), R.string.server_start_failed, Toast.LENGTH_LONG).show()
+                            stopServiceWork()
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopSelfResult(startId)
+                        }
+                    }
                 }
             }
         }
@@ -141,8 +167,8 @@ class ApsuService : Service() {
                         } catch (t: Throwable) {
                             android.util.Log.w("ApsuService", "Failed to refresh discovery: ${t.message}")
                         }
-                        if (lifecycleState.canHandleNetworkChange()) {
-                            acquireLocks()
+                        withContext(Dispatchers.Main.immediate) {
+                            if (lifecycleState.canHandleNetworkChange()) acquireLocks()
                         }
                     }
                 }
@@ -218,34 +244,16 @@ class ApsuService : Service() {
         keepAliveJob = null
     }
 
-    private fun startServer() {
-        if (!lifecycleState.canHandleNetworkChange()) {
-            return
-        }
-        try {
-            val configDir = filesDir.absolutePath
-            ApsuNative.initEngine(configDir)
-            if (!lifecycleState.canHandleNetworkChange()) {
-                return
-            }
-            val success = ApsuNative.startServer()
-            android.util.Log.i("ApsuNative", "startServer returned: $success")
-            if (success) {
-                startKeepAlive()
-                startSyncStatusUpdates()
-            }
-        } catch (t: Throwable) {
-            android.util.Log.e("ApsuNative", "Failed to start server", t)
-        }
-    }
-
     private fun stopServiceWork() {
+        val wasStarted = lifecycleState.canHandleNetworkChange()
         lifecycleState.markStopped()
+        startJob?.cancel()
+        startJob = null
         unregisterNetworkCallback()
         stopSyncStatusUpdates()
         stopKeepAlive()
         releaseLocks()
-        ApsuNative.stopServer()
+        if (wasStarted) engineScope.launch { ApsuNative.stopServer() }
     }
 
     override fun onDestroy() {

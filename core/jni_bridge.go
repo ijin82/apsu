@@ -137,7 +137,8 @@ func Java_io_github_ijin_apsu_ApsuBridge_startServer(env *C.JNIEnv, clazz C.jcla
 	if err := broadcaster.StartSecure(cfg.ServerName, srv.Port(), srv.TLSPort(), srv.CertFingerprint()); err != nil {
 		fmt.Printf("Apsu mDNS error: %v\n", err)
 		srv.SetDiscoveryError(err)
-		return C.JNI_FALSE
+		// The HTTP listener is already running; discovery can recover separately.
+		return C.JNI_TRUE
 	}
 	srv.SetDiscoveryError(nil)
 	return C.JNI_TRUE
