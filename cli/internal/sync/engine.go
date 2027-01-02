@@ -557,6 +557,41 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 		}
 	}
 
+	// Check the original receiving tree before creating or replacing anything.
+	filesToDelete, dirsToDelete := 0, 0
+	for rel := range remoteFiles {
+		if localDirs[rel] {
+			return stats, fmt.Errorf("sync aborted: local directory conflicts with remote file %q", rel)
+		}
+		if _, exists := localFiles[rel]; !exists {
+			filesToDelete++
+		}
+	}
+	for rel := range remoteDirs {
+		if _, exists := localFiles[rel]; exists {
+			return stats, fmt.Errorf("sync aborted: local file conflicts with remote directory %q", rel)
+		}
+		if !localDirs[rel] {
+			dirsToDelete++
+		}
+	}
+	if !e.AllowMassDeletion {
+		totalRemote := len(remoteFiles) + len(remoteDirs)
+		totalToDelete := filesToDelete + dirsToDelete
+		var safetyError error
+		if len(localFiles) == 0 && len(localDirs) == 0 && totalRemote > 0 {
+			safetyError = fmt.Errorf("ABORTED: Local folder '%s' is empty while remote folder has %d files and %d dirs; deletions aborted to prevent data loss", localRoot, len(remoteFiles), len(remoteDirs))
+		} else if totalRemote >= 5 && totalToDelete > totalRemote/2 {
+			safetyError = fmt.Errorf("ABORTED: Sync would delete %d of %d remote files/directories (>50%%); deletions aborted for safety", totalToDelete, totalRemote)
+		}
+		if safetyError != nil {
+			if e.logger != nil {
+				e.logger.LogInfo(remoteFolder, safetyError.Error())
+			}
+			return stats, safetyError
+		}
+	}
+
 	totalOps := 0
 	for d := range localDirs {
 		if !remoteDirs[d] {
@@ -569,17 +604,7 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 			totalOps++
 		}
 	}
-	for rel := range remoteFiles {
-		if _, exists := localFiles[rel]; !exists {
-			totalOps++
-		}
-	}
-	for d := range remoteDirs {
-		if !localDirs[d] {
-			totalOps++
-		}
-	}
-	stats.TotalOps = totalOps
+	stats.TotalOps = totalOps + filesToDelete + dirsToDelete
 	processedOps := 0
 	if progress != nil {
 		progress("", stats, true)
@@ -602,7 +627,6 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 					e.logger.Log(remoteFolder, "MKCOL ERROR", d, err.Error())
 				}
 			} else {
-				remoteDirs[d] = true
 				if e.logger != nil {
 					e.logger.Log(remoteFolder, "CREATE DIR", d, "")
 				}
@@ -674,45 +698,6 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 	if stats.ErrorCount > 0 {
 		return stats, fmt.Errorf("deletions aborted because not all changes could be uploaded")
 	}
-	// Prevent accidental wiping of remote files if local folder is empty or mass deletion occurs
-	filesToDelete := 0
-	for rel := range remoteFiles {
-		if _, exists := localFiles[rel]; !exists {
-			filesToDelete++
-		}
-	}
-	dirsToDelete := 0
-	for rel := range remoteDirs {
-		if !localDirs[rel] {
-			dirsToDelete++
-		}
-	}
-
-	if !e.AllowMassDeletion {
-		// Safety rule 1: If local directory is completely empty but remote has files/dirs, abort deletion!
-		if len(localFiles) == 0 && len(localDirs) == 0 && (len(remoteFiles) > 0 || len(remoteDirs) > 0) {
-			errMsg := fmt.Sprintf("ABORTED: Local folder '%s' is empty while remote folder has %d files and %d dirs; deletions aborted to prevent data loss", localRoot, len(remoteFiles), len(remoteDirs))
-			if e.logger != nil {
-				e.logger.LogInfo(remoteFolder, errMsg)
-			}
-			stats.ProcessedOps = processedOps
-			return stats, fmt.Errorf("%s", errMsg)
-		}
-
-		// Safety rule 2: If sync would delete more than 50% of remote files and
-		// directories (when the remote tree has at least 5 entries), abort.
-		totalRemote := len(remoteFiles) + len(remoteDirs)
-		totalToDelete := filesToDelete + dirsToDelete
-		if totalRemote >= 5 && float64(totalToDelete)/float64(totalRemote) > 0.5 {
-			errMsg := fmt.Sprintf("ABORTED: Sync would delete %d of %d remote files/directories (>50%%); deletions aborted for safety", totalToDelete, totalRemote)
-			if e.logger != nil {
-				e.logger.LogInfo(remoteFolder, errMsg)
-			}
-			stats.ProcessedOps = processedOps
-			return stats, fmt.Errorf("%s", errMsg)
-		}
-	}
-
 	// 6. Delete remote files that do not exist locally
 	for rel := range remoteFiles {
 		if _, exists := localFiles[rel]; !exists {

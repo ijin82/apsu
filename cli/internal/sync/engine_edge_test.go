@@ -375,6 +375,66 @@ func TestSyncDeviceCreatesAndDeletesDirectories(t *testing.T) {
 	}
 }
 
+func TestSyncPreflightDoesNotModifyRejectedTargets(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		localFiles        []string
+		localDirs         []string
+		remoteFiles       []string
+		remoteDirs        []string
+		allowMassDeletion bool
+		want              string
+	}{
+		{"original denominator", nil, []string{"a", "b", "c", "d", "e", "f"}, []string{"old1", "old2", "old3", "old4", "old5", "old6"}, nil, false, "delete 6 of 6"},
+		{"file replaces directory", []string{"reports"}, nil, []string{"reports/keep"}, []string{"reports"}, true, "local file conflicts with remote directory"},
+		{"directory replaces file", nil, []string{"reports"}, []string{"reports"}, nil, true, "local directory conflicts with remote file"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			localDir := t.TempDir()
+			for _, d := range tc.localDirs {
+				if err := os.Mkdir(filepath.Join(localDir, d), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, f := range tc.localFiles {
+				if err := os.WriteFile(filepath.Join(localDir, f), []byte("new"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := keyring.SetSyncMapping("PreflightPhone", "Backup", localDir); err != nil {
+				t.Fatal(err)
+			}
+			remoteFiles := make(map[string]string)
+			remoteDirs := map[string]bool{"Backup": true}
+			for _, f := range tc.remoteFiles {
+				remoteFiles["Backup/"+f] = "old"
+			}
+			for _, d := range tc.remoteDirs {
+				remoteDirs["Backup/"+d] = true
+			}
+			var writes atomic.Int32
+			ip, port := syncTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method {
+				case http.MethodGet:
+					_, _ = w.Write([]byte(`{"name":"PreflightPhone","folders":[{"name":"Backup","is_sync":true}]}`))
+				case "PROPFIND":
+					writeRemoteTree(w, "Backup", remoteFiles, remoteDirs)
+				default:
+					writes.Add(1)
+					w.WriteHeader(http.StatusNoContent)
+				}
+			})
+			e := NewSyncEngine(nil)
+			e.AllowMassDeletion = tc.allowMassDeletion
+			stats, summary, err := e.SyncDevice("PreflightPhone", ip, port, "token")
+			if err != nil || writes.Load() != 0 || stats.DeletedCount != 0 || !strings.Contains(summary, tc.want) {
+				t.Fatalf("writes=%d stats=%+v summary=%q err=%v", writes.Load(), stats, summary, err)
+			}
+		})
+	}
+}
+
 func TestSyncDeviceMassDeletionSafetyRule(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	localDir := filepath.Join(t.TempDir(), "Local")

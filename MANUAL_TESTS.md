@@ -552,6 +552,17 @@ upgrade behavior.
   finishes. The phone still has the complete old file. Reconnect and sync again;
   the phone now has the complete new file.
 
+## Follow-Up Review — Iteration 29: Sync Preflight
+
+- [x] **Automated:** `TestSyncPreflightDoesNotModifyRejectedTargets` verifies
+  that new directories cannot dilute the deletion ratio and that both directions
+  of file/directory conflicts produce no writes, even with the override.
+- [ ] In a disposable sync target, put six old files on the phone and six new
+  empty directories on the desktop. Sync without the override: no files are
+  removed and no directories are created. In another disposable target, put a
+  directory containing a file on the phone and a same-name regular file on the
+  desktop: the phone's directory and contents remain unchanged.
+
 ---
 
 ## Manual-Only Coverage Matrix (Keep Updated)

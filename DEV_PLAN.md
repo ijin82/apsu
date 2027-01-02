@@ -183,7 +183,7 @@ Coordination notes:
 - [x] **Iteration 26** — Contracts, localization, and structured UI (manual verification pending).
 - [ ] **Iteration 27** — Repository hygiene and verification closure (remote CI and manual pass open).
 - [x] **Iteration 28** — Make sync file replacement atomic on the receiving server (device verification pending).
-- [ ] **Iteration 29** — Plan mass deletions and file/directory conflicts before writes.
+- [x] **Iteration 29** — Plan mass deletions and file/directory conflicts before writes (device verification pending).
 - [ ] **Iteration 30** — Stop treating user filenames as disposable upload artifacts.
 - [ ] **Iteration 31** — Reject ambiguous shared-folder names before routing sync.
 - [ ] **Iteration 32** — Report incomplete sync consistently across clients.
@@ -1374,6 +1374,14 @@ body. The desktop never falls back to WebDAV overwrite and skips deletions after
 a failed write phase. Go vet and race tests passed, the native ARM64 library and
 debug APK were built, and the local CLI and user daemon were updated. Live phone
 verification remains open in `MANUAL_TESTS.md`.
+
+### Iteration 29 — Implemented
+
+The sync engine checks the receiving snapshot before directory creation and file
+upload. It rejects conflicting file/directory paths independently of the
+mass-deletion override. The unified suite passed (15 passed, 2 tools unavailable)
+and the local CLI/daemon were updated. The legacy temporary-name cleanup is
+removed separately in Iteration 30.
 
 ---
 
