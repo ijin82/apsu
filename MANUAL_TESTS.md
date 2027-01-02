@@ -72,6 +72,10 @@
   `207` and both shares were visible. PUT/GET/DELETE inside `apsuSync` succeeded,
   while traversal and out-of-share requests returned `404`. Symlink creation is
   denied by Android emulated storage, so the symlink case was not applicable.
+- 2027-01-02 — same device: `apsu pair` with the correct PIN (provided through
+  `APSU_PIN`) stored TLS port `8485` and the certificate fingerprint. The SHA-256
+  fingerprint of the actual TLS peer certificate matched both `/api/info` and the
+  stored desktop configuration.
 
 ---
 
@@ -178,7 +182,7 @@ APK. Run them at least for every produced ABI.
 - [x] **Automated:** `TestServerPairingAndWebDAV`, `TestServerSecurityHardening`
   and `TestVFSSandboxAndSymlinkEscape` cover server-side authentication and
   shared-folder boundary enforcement in local tests.
-- [ ] TLS connection works with the generated/expected certificate and the
+- [x] TLS connection works with the generated/expected certificate and the
   certificate fingerprint shown to the desktop matches.
 - [x] Server shutdown releases ports and mDNS announcement cleanly; a restart on the
   same network succeeds.
@@ -231,7 +235,7 @@ explicitly expected to work offline.
 ### Iteration 3 — CLI Coverage Manual-Only Checks
 - [ ] After the discovery refactor, `apsu scan` still finds the phone on a real LAN
   (both mDNS and subnet probing paths).
-- [ ] Pairing and token verification against the installed Android app still work,
+- [x] Pairing and token verification against the installed Android app still work,
   and an invalid token is rejected (covers the `VerifyToken` fallback fix).
 - [ ] Real GVfs behavior: `apsu mount` mounts, `apsu unmount` releases the mount,
   and `gio mount -l` reflects the expected state.
