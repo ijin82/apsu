@@ -1477,6 +1477,30 @@ The unified runner passed all 17 check groups, including eight Bats tests.
 Both ZIP archives and the signed APK were verified locally. Packaging changes
 only; installed runtime components do not require an update.
 
+## Iteration 39 — CLI Unmount Uses the Running Daemon (Implemented)
+
+**Goal:** Make `apsu unmount` persist while the GNOME daemon is running, instead
+of being immediately undone by the daemon's auto-mount loop.
+
+**Changes:**
+
+- [x] `apsu unmount` now calls `org.apsu.Daemon.UnmountDevice` when the session
+  daemon is reachable, so the daemon records the manual unmount and does not
+  auto-remount the device. When the daemon is unavailable, the CLI falls back to
+  the direct GVfs mounter.
+- [x] Added CLI tests for the daemon path, the direct fallback, and daemon
+  rejection.
+- [x] Rebuilt and restarted the CLI and user daemon.
+
+**Verification:**
+
+- [x] CLI `gofmt`, `go vet`, and `go test ./...` pass.
+- [x] Real integration with the daemon active: `apsu mount` succeeded, then
+  `apsu unmount` left `gio mount -l` empty and `apsu status` reported
+  `Unmounted` after a 10-second wait; the daemon stayed active.
+- [x] Full `./scripts/test.sh` run on the final change: 17 passed, 0 failed,
+  0 skipped.
+
 ## Backlog / Ideas (Not Yet Scheduled)
 
 No additional unplanned items. The two former backlog entries are now tracked as

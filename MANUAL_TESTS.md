@@ -76,6 +76,10 @@
   `APSU_PIN`) stored TLS port `8485` and the certificate fingerprint. The SHA-256
   fingerprint of the actual TLS peer certificate matched both `/api/info` and the
   stored desktop configuration.
+- 2027-01-02 — CLI unmount fix verified with the daemon active: `apsu mount`
+  mounted the device, then `apsu unmount` left `gio mount -l` empty and
+  `apsu status` reported `Unmounted` after a 10-second wait; the daemon stayed
+  active and did not auto-remount the device.
 
 ---
 
@@ -210,7 +214,7 @@ explicitly expected to work offline.
   wrong PIN and expired PIN produce clear errors.
 - [x] `apsu mount` mounts the chosen device via GVfs and the mount is visible in
   Nautilus / `gio mount -l`.
-- [ ] `apsu unmount` unmounts cleanly and releases the GVfs mount.
+- [x] `apsu unmount` unmounts cleanly and releases the GVfs mount.
 - [x] `apsu status` reports daemon, discovered devices, and mount state accurately.
 - [ ] `apsu daemon` runs the D-Bus service and the GNOME extension can call it.
 - [ ] Save a mapping with `apsu sync --map "RemoteFolder=/local/path"`, then run
@@ -237,7 +241,7 @@ explicitly expected to work offline.
   (both mDNS and subnet probing paths).
 - [x] Pairing and token verification against the installed Android app still work,
   and an invalid token is rejected (covers the `VerifyToken` fallback fix).
-- [ ] Real GVfs behavior: `apsu mount` mounts, `apsu unmount` releases the mount,
+- [x] Real GVfs behavior: `apsu mount` mounts, `apsu unmount` releases the mount,
   and `gio mount -l` reflects the expected state.
 - [ ] `apsu service start/stop/restart/status` work against the real systemd user
   service, and the running daemon answers the GNOME extension via D-Bus.

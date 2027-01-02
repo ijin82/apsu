@@ -555,6 +555,118 @@ func TestUnmountAndStatusCommandsWithoutDevices(t *testing.T) {
 	}
 }
 
+func saveUnmountTestConfig(t *testing.T) {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := keyring.SaveConfig(keyring.Config{
+		LastServerName: "Phone",
+		LastServerIP:   "192.0.2.1",
+		LastServerPort: 8484,
+		PairedDevices: map[string]keyring.DeviceInfo{
+			"Phone": {Name: "Phone", IP: "192.0.2.1", Port: 8484},
+		},
+	}); err != nil {
+		t.Fatalf("SaveConfig() failed: %v", err)
+	}
+}
+
+func TestUnmountCommandUsesRunningDaemon(t *testing.T) {
+	saveUnmountTestConfig(t)
+
+	fake := &cmdFakeMounter{mounted: true}
+	oldGetMounter := getMounter
+	t.Cleanup(func() { getMounter = oldGetMounter })
+	getMounter = func() mount.Mounter { return fake }
+
+	oldUnmountViaDaemon := unmountViaDaemon
+	t.Cleanup(func() { unmountViaDaemon = oldUnmountViaDaemon })
+	daemonCalls := 0
+	var gotName, gotIP string
+	var gotPort int
+	unmountViaDaemon = func(name, ip string, port int) (bool, bool, string) {
+		daemonCalls++
+		gotName = name
+		gotIP = ip
+		gotPort = port
+		return true, true, "Unmounted successfully"
+	}
+
+	var runErr error
+	output := captureStdout(t, func() {
+		runErr = unmountCmd.RunE(unmountCmd, nil)
+	})
+	if runErr != nil {
+		t.Fatalf("unmount command failed: %v (output: %q)", runErr, output)
+	}
+	if daemonCalls != 1 || fake.unmountCalls != 0 {
+		t.Fatalf("unmount routing = daemon=%d mounter=%d", daemonCalls, fake.unmountCalls)
+	}
+	if gotName != "" || gotIP != "192.0.2.1" || gotPort != 8484 {
+		t.Fatalf("daemon args = name=%q ip=%q port=%d", gotName, gotIP, gotPort)
+	}
+	if !strings.Contains(output, "Unmounted successfully") {
+		t.Fatalf("unmount output = %q", output)
+	}
+}
+
+func TestUnmountCommandFallsBackWithoutDaemon(t *testing.T) {
+	saveUnmountTestConfig(t)
+
+	fake := &cmdFakeMounter{mounted: true}
+	oldGetMounter := getMounter
+	t.Cleanup(func() { getMounter = oldGetMounter })
+	getMounter = func() mount.Mounter { return fake }
+
+	oldUnmountViaDaemon := unmountViaDaemon
+	t.Cleanup(func() { unmountViaDaemon = oldUnmountViaDaemon })
+	unmountViaDaemon = func(string, string, int) (bool, bool, string) {
+		return false, false, ""
+	}
+
+	var runErr error
+	output := captureStdout(t, func() {
+		runErr = unmountCmd.RunE(unmountCmd, nil)
+	})
+	if runErr != nil {
+		t.Fatalf("unmount fallback failed: %v (output: %q)", runErr, output)
+	}
+	if fake.unmountCalls != 1 {
+		t.Fatalf("mounter unmount calls = %d, want 1", fake.unmountCalls)
+	}
+	if !strings.Contains(output, "Unmounted successfully") {
+		t.Fatalf("unmount output = %q", output)
+	}
+}
+
+func TestUnmountCommandReportsDaemonFailure(t *testing.T) {
+	saveUnmountTestConfig(t)
+
+	fake := &cmdFakeMounter{mounted: true}
+	oldGetMounter := getMounter
+	t.Cleanup(func() { getMounter = oldGetMounter })
+	getMounter = func() mount.Mounter { return fake }
+
+	oldUnmountViaDaemon := unmountViaDaemon
+	t.Cleanup(func() { unmountViaDaemon = oldUnmountViaDaemon })
+	unmountViaDaemon = func(string, string, int) (bool, bool, string) {
+		return true, false, "device busy"
+	}
+
+	var runErr error
+	output := captureStdout(t, func() {
+		runErr = unmountCmd.RunE(unmountCmd, nil)
+	})
+	if runErr == nil {
+		t.Fatal("unmount command returned nil when the daemon rejected the unmount")
+	}
+	if fake.unmountCalls != 0 {
+		t.Fatalf("mounter unmount calls = %d, want 0", fake.unmountCalls)
+	}
+	if !strings.Contains(output, "Unmount error: device busy") {
+		t.Fatalf("unmount output = %q", output)
+	}
+}
+
 func TestSyncHistoryCommand(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	logger, err := apsusync.NewSyncLogger("")

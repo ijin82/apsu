@@ -32,6 +32,7 @@ var rootCmd = &cobra.Command{
 var errCommandFailed = errors.New("command failed")
 var scanDevices = discovery.Scan
 var getMounter = mount.GetMounter
+var unmountViaDaemon = tryUnmountViaDaemon
 var scanTimeout = 3 * time.Second
 
 func failCommand(format string, args ...interface{}) error {
@@ -49,6 +50,30 @@ func loadClientConfig() (keyring.Config, error) {
 		path = "~/.config/apsu/client_config.json"
 	}
 	return cfg, fmt.Errorf("failed to load client config %s: %w; run 'apsu pair' or repair the file", path, err)
+}
+
+// tryUnmountViaDaemon asks the running user daemon to unmount the device. The
+// daemon records the manual unmount so its auto-mount loop does not immediately
+// mount the device again. handled is false when the daemon is unavailable.
+func tryUnmountViaDaemon(name, ip string, port int) (handled, success bool, message string) {
+	conn, err := godbus.SessionBus()
+	if err != nil {
+		return false, false, ""
+	}
+	call := conn.Object(dbus.InterfaceName, dbus.ObjectPath).Call(
+		dbus.InterfaceName+".UnmountDevice",
+		0,
+		name,
+		ip,
+		port,
+	)
+	if call.Err != nil {
+		return false, false, ""
+	}
+	if err := call.Store(&success, &message); err != nil {
+		return false, false, ""
+	}
+	return true, success, message
 }
 
 var scanCmd = &cobra.Command{
@@ -268,6 +293,16 @@ var unmountCmd = &cobra.Command{
 		}
 
 		fmt.Printf("Unmounting %s:%d...\n", targetIP, targetPort)
+		if handled, success, message := unmountViaDaemon(requestedName, targetIP, targetPort); handled {
+			if !success {
+				if message == "" {
+					message = "unknown error"
+				}
+				return failCommand("❌ Unmount error: %s\n", message)
+			}
+			fmt.Println("✅ Unmounted successfully.")
+			return nil
+		}
 		if err := m.Unmount(targetIP, targetPort); err != nil {
 			return failCommand("❌ Unmount error: %v\n", err)
 		}
