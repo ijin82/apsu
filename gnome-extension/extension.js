@@ -12,7 +12,7 @@ import St from 'gi://St';
 
 import {
     buildDavUri,
-    getDefaultForbiddenSyncPaths,
+    getDefaultProtectedSyncPolicy,
     getDeviceHeaderTitle,
     getDevicesCacheKey,
     getIndicatorIconState,
@@ -23,6 +23,7 @@ import {
     normalizePort,
     parseDevicesResult,
     parsePairResult,
+    parseProtectedSyncPathsJson,
     parseSyncHistoryJson,
     parseSyncFoldersResult,
     summarizeDevices,
@@ -112,6 +113,9 @@ const ApsuIface = `
     </method>
     <method name="ClearSyncHistory">
       <arg type="b" direction="out" name="success"/>
+    </method>
+    <method name="GetProtectedSyncPaths">
+      <arg type="s" direction="out" name="jsonString"/>
     </method>
     <signal name="StatusChanged">
       <arg type="b" name="phoneFound"/>
@@ -238,6 +242,7 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
         this._ext = extension;
         this._targetDev = targetDev;
         this._entries = {};
+        this._protectedPaths = getDefaultProtectedSyncPolicy(GLib.get_home_dir());
 
         const content = new St.BoxLayout({
             vertical: true,
@@ -284,7 +289,19 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
             key: Clutter.KEY_Return,
         });
 
+        this._loadProtectedPaths();
         this._loadFolders();
+    }
+
+    _loadProtectedPaths() {
+        if (!this._ext._proxy) return;
+        this._ext._proxy.GetProtectedSyncPathsRemote((result, err) => {
+            if (err || !result || !result[0] || !this._foldersContainer) return;
+            const policy = parseProtectedSyncPathsJson(result[0]);
+            if (policy) {
+                this._protectedPaths = policy;
+            }
+        });
     }
 
     _loadFolders() {
@@ -443,10 +460,9 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
         for (const [folderName, entry] of Object.entries(this._entries)) {
             entries[folderName] = entry.get_text();
         }
-        const forbiddenPaths = getDefaultForbiddenSyncPaths(GLib.get_home_dir());
-        const validation = validateSyncMappings(entries, forbiddenPaths);
+        const validation = validateSyncMappings(entries, this._protectedPaths);
         if (!validation.ok) {
-            Main.notify('apsu Error', `Cannot map '${validation.forbiddenPath}'. System roots and home directory cannot be synced.`);
+            Main.notify('apsu Error', `Cannot map '${validation.forbiddenPath}'. Protected system paths and home directories cannot be synced.`);
             return;
         }
 
@@ -468,6 +484,7 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
         this._entries = null;
         this._saveButton = null;
         this._targetDev = null;
+        this._protectedPaths = null;
         this._ext = null;
         super.destroy();
     }

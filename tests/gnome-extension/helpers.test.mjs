@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
     buildDavUri,
     cleanSyncPath,
-    getDefaultForbiddenSyncPaths,
+    getDefaultProtectedSyncPolicy,
     getDeviceHeaderTitle,
     getDeviceStatusLabel,
     getDevicesCacheKey,
@@ -18,6 +18,7 @@ import {
     parseDevicesJson,
     parseDevicesResult,
     parsePairResult,
+    parseProtectedSyncPathsJson,
     parseSyncFoldersJson,
     parseSyncFoldersResult,
     parseSyncHistoryJson,
@@ -62,6 +63,21 @@ test('parseSyncHistoryJson keeps sessions and their events', () => {
         }]
     );
     assert.deepEqual(parseSyncHistoryJson('bad'), []);
+});
+
+test('parseProtectedSyncPathsJson reads the daemon policy', () => {
+    assert.deepEqual(
+        parseProtectedSyncPathsJson('{"system_roots":["/etc","/usr"],"exact_paths":["/","/home","/home/user"],"sensitive_home_paths":["/home/user/.ssh"],"home_dir":"/home/user","home_parent":"/home"}'),
+        {
+            systemRoots: ['/etc', '/usr'],
+            exactPaths: ['/', '/home', '/home/user'],
+            sensitiveHomePaths: ['/home/user/.ssh'],
+            homeDir: '/home/user',
+            homeParent: '/home',
+        }
+    );
+    assert.equal(parseProtectedSyncPathsJson('{}'), null);
+    assert.equal(parseProtectedSyncPathsJson('bad'), null);
 });
 
 test('parseDevicesResult and parseSyncFoldersResult read the first result string', () => {
@@ -233,19 +249,24 @@ test('sync mapping helpers protect root and home paths', () => {
     assert.equal(cleanSyncPath(' /mnt/data/// '), '/mnt/data');
     assert.equal(cleanSyncPath('/'), '/');
     assert.equal(cleanSyncPath(''), '/');
+    assert.equal(cleanSyncPath('/home/user/../etc'), '/home/etc');
 
-    const forbidden = getDefaultForbiddenSyncPaths('/home/user');
-    assert.equal(forbidden.has('/'), true);
-    assert.equal(forbidden.has('/home'), true);
-    assert.equal(forbidden.has('/etc'), true);
-    assert.equal(forbidden.has('/home/user'), true);
-    assert.equal(isForbiddenSyncPath('/home/user/', forbidden), true);
-    assert.equal(isForbiddenSyncPath('/etc///', forbidden), true);
-    assert.equal(isForbiddenSyncPath('/mnt/data/', forbidden), false);
+    const policy = getDefaultProtectedSyncPolicy('/home/user');
+    assert.equal(isForbiddenSyncPath('/home/user/', policy), true);
+    assert.equal(isForbiddenSyncPath('/etc///', policy), true);
+    assert.equal(isForbiddenSyncPath('/etc/ssh', policy), true);
+    assert.equal(isForbiddenSyncPath('/usr/share', policy), true);
+    assert.equal(isForbiddenSyncPath('/home/other', policy), true);
+    assert.equal(isForbiddenSyncPath('/home/user/../other', policy), true);
+    assert.equal(isForbiddenSyncPath('/home/user/.ssh/id_rsa', policy), true);
+    assert.equal(isForbiddenSyncPath('/home/user/Music', policy), false);
+    assert.equal(isForbiddenSyncPath('/tmp', policy), true);
+    assert.equal(isForbiddenSyncPath('/tmp/apsu-sync-source', policy), false);
+    assert.equal(isForbiddenSyncPath('/mnt/data/', policy), false);
 
     const valid = validateSyncMappings(
         {Music: ' /home/user/Music ', Notes: '   '},
-        forbidden
+        policy
     );
     assert.deepEqual(valid, {
         ok: true,
@@ -253,11 +274,11 @@ test('sync mapping helpers protect root and home paths', () => {
         mappings: {Music: '/home/user/Music', Notes: ''},
     });
 
-    const invalid = validateSyncMappings({Music: '/home/user/'}, forbidden);
+    const invalid = validateSyncMappings({Music: '/home/user/'}, policy);
     assert.deepEqual(invalid, {
         ok: false,
         forbiddenPath: '/home/user',
         mappings: {},
     });
-    assert.deepEqual(validateSyncMappings(null, forbidden), {ok: true, forbiddenPath: '', mappings: {}});
+    assert.deepEqual(validateSyncMappings(null, policy), {ok: true, forbiddenPath: '', mappings: {}});
 });

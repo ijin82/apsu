@@ -13,9 +13,10 @@ var Version = "1.6.0"
 var versionCmd = &cobra.Command{
 	Use:   "version",
 	Short: "Print Apsu CLI version",
-	Run: func(cmd *cobra.Command, args []string) {
+	RunE: func(cmd *cobra.Command, args []string) error {
 		ver := strings.TrimPrefix(Version, "v")
 		fmt.Printf("Apsu v%s\n", ver)
+		return nil
 	},
 }
 

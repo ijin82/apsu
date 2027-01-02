@@ -75,6 +75,13 @@ func Java_io_github_ijin_apsu_ApsuBridge_initEngine(env *C.JNIEnv, clazz C.jclas
 	pairingMgr = auth.NewPairingManager(store)
 	srv = server.NewServer(store, pairingMgr)
 	broadcaster = discovery.NewBroadcaster()
+	srv.SetTLSStateChangeHandler(func() {
+		if broadcaster == nil || store == nil || srv == nil {
+			return
+		}
+		cfg := store.GetConfig()
+		_ = broadcaster.StartSecure(cfg.ServerName, srv.Port(), srv.TLSPort(), srv.CertFingerprint())
+	})
 	return C.JNI_TRUE
 }
 

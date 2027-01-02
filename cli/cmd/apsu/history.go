@@ -16,28 +16,25 @@ var (
 var syncHistoryCmd = &cobra.Command{
 	Use:   "history",
 	Short: "Show recent sync sessions from the local sync history",
-	Run: func(cmd *cobra.Command, args []string) {
+	RunE: func(cmd *cobra.Command, args []string) error {
 		logPath, err := apsusync.GetLogPath()
 		if err != nil {
-			fmt.Printf("Failed to resolve sync history path: %v\n", err)
-			return
+			return failCommand("Failed to resolve sync history path: %v\n", err)
 		}
 		if syncHistoryClear {
 			if err := apsusync.ClearHistory(logPath); err != nil {
-				fmt.Printf("Failed to clear sync history: %v\n", err)
-				return
+				return failCommand("Failed to clear sync history: %v\n", err)
 			}
 			fmt.Println("Sync history cleared.")
-			return
+			return nil
 		}
 		sessions, err := apsusync.ReadHistory(logPath, syncHistoryLimit)
 		if err != nil {
-			fmt.Printf("Failed to read sync history: %v\n", err)
-			return
+			return failCommand("Failed to read sync history: %v\n", err)
 		}
 		if len(sessions) == 0 {
 			fmt.Println("No sync sessions recorded yet.")
-			return
+			return nil
 		}
 		for _, session := range sessions {
 			fmt.Printf("\n=== %s ===\n", session.Header)
@@ -52,6 +49,7 @@ var syncHistoryCmd = &cobra.Command{
 				fmt.Println()
 			}
 		}
+		return nil
 	},
 }
 

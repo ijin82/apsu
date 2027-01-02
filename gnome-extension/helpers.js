@@ -36,6 +36,31 @@ export function parseSyncHistoryJson(jsonText) {
     return parseJsonArray(jsonText);
 }
 
+export function parseProtectedSyncPathsJson(jsonText) {
+    if (typeof jsonText !== 'string' || jsonText.trim() === '') {
+        return null;
+    }
+    try {
+        const value = JSON.parse(jsonText);
+        if (!value || typeof value !== 'object'
+            || !Array.isArray(value.system_roots)
+            || !Array.isArray(value.exact_paths)
+            || !Array.isArray(value.sensitive_home_paths)) {
+            return null;
+        }
+        const strings = list => list.filter(item => typeof item === 'string');
+        return {
+            systemRoots: strings(value.system_roots),
+            exactPaths: strings(value.exact_paths),
+            sensitiveHomePaths: strings(value.sensitive_home_paths),
+            homeDir: typeof value.home_dir === 'string' ? value.home_dir : '',
+            homeParent: typeof value.home_parent === 'string' ? value.home_parent : '',
+        };
+    } catch (e) {
+        return null;
+    }
+}
+
 export function parseDevicesResult(result) {
     return parseJsonArray(Array.isArray(result) ? result[0] : null);
 }
@@ -218,31 +243,84 @@ export function normalizePort(port, fallback = 8484) {
     return Number.isInteger(value) && value > 0 && value <= 65535 ? value : fallback;
 }
 
-export function getDefaultForbiddenSyncPaths(homeDir) {
-    const paths = ['/', '/home', '/etc', '/usr', '/var', '/bin', '/boot', '/root'];
-    if (homeDir) {
-        paths.push(homeDir);
+export function getDefaultProtectedSyncPolicy(homeDir) {
+    const home = typeof homeDir === 'string' ? cleanSyncPath(homeDir) : '';
+    const exactPaths = ['/', '/home', '/tmp'];
+    const sensitiveHomePaths = [];
+    if (home && home !== '/') {
+        exactPaths.push(home);
+        for (const entry of ['.ssh', '.gnupg', '.config', '.local', '.password-store', '.pki']) {
+            sensitiveHomePaths.push(`${home}/${entry}`);
+        }
     }
-    return new Set(paths);
+    return {
+        systemRoots: ['/etc', '/usr', '/var', '/bin', '/sbin', '/boot', '/root', '/sys', '/proc', '/dev', '/run', '/lost+found'],
+        exactPaths,
+        sensitiveHomePaths,
+        homeDir: home,
+        homeParent: '/home',
+    };
 }
 
 export function cleanSyncPath(path) {
     const trimmed = typeof path === 'string' ? path.trim() : '';
-    return trimmed.replace(/\/+$/, '') || '/';
+    if (!trimmed) {
+        return '/';
+    }
+    const absolute = trimmed.startsWith('/');
+    const parts = [];
+    for (const segment of trimmed.split('/')) {
+        if (!segment || segment === '.') {
+            continue;
+        }
+        if (segment === '..') {
+            if (parts.length > 0 && parts[parts.length - 1] !== '..') {
+                parts.pop();
+            } else if (!absolute) {
+                parts.push('..');
+            }
+            continue;
+        }
+        parts.push(segment);
+    }
+    const joined = parts.join('/');
+    if (absolute) {
+        return joined ? `/${joined}` : '/';
+    }
+    return joined || '.';
 }
 
-export function isForbiddenSyncPath(path, forbiddenPaths) {
-    if (!forbiddenPaths || typeof forbiddenPaths.has !== 'function') {
+export function isForbiddenSyncPath(path, policy) {
+    if (!policy || typeof policy !== 'object') {
         return false;
     }
-    return forbiddenPaths.has(cleanSyncPath(path));
+    const clean = cleanSyncPath(path);
+    const exact = new Set((policy.exactPaths || []).map(cleanSyncPath));
+    if (exact.has(clean)) {
+        return true;
+    }
+    const isSameOrUnder = root => {
+        const normalized = cleanSyncPath(root);
+        return clean === normalized || clean.startsWith(`${normalized}/`);
+    };
+    if ((policy.systemRoots || []).some(isSameOrUnder)
+        || (policy.sensitiveHomePaths || []).some(isSameOrUnder)) {
+        return true;
+    }
+    if (policy.homeParent && isSameOrUnder(policy.homeParent)) {
+        if (policy.homeDir && isSameOrUnder(policy.homeDir)) {
+            return false;
+        }
+        return true;
+    }
+    return false;
 }
 
-export function validateSyncMappings(entries, forbiddenPaths) {
+export function validateSyncMappings(entries, policy) {
     const mappings = {};
     for (const [folderName, value] of Object.entries(entries || {})) {
         const path = typeof value === 'string' ? value.trim() : '';
-        if (path && isForbiddenSyncPath(path, forbiddenPaths)) {
+        if (path && isForbiddenSyncPath(path, policy)) {
             return {
                 ok: false,
                 forbiddenPath: cleanSyncPath(path),

@@ -50,14 +50,14 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–6, 8–18:
+Updated after Iterations 1–6, 8–19:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
-| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 85.7%; auth 94.4%, server 85.3%, storage 93.1%, discovery 95.8%, cmd/server 33.3% |
-| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 70.3%; client 80.4%, dbus 41.6%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 85.2%, cmd/apsu 24.9% |
+| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 86.3%; auth 94.4%, server 86.1%, storage 93.1%, discovery 95.8%, cmd/server 33.3% |
+| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 70.5%; client 80.4%, dbus 42.0%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 84.9%, cmd/apsu 29.0% |
 | `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest` (23 JVM tests) | JaCoCo line coverage 13.6% overall (UI/Service untested); floor 10% |
-| `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests with coverage | `helpers.test.mjs` (12 Node tests) | lines 99.22%, branches 92.17%, functions 97.14% |
+| `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests with coverage | `helpers.test.mjs` (13 Node tests) | lines 98.20%, branches 88.39%, functions 97.44% |
 | `scripts/` | Bash; shellcheck; Bats | 6 Bats tests + shellcheck | n/a |
 
 Unified local runner: `./scripts/test.sh`. CI workflow:
@@ -173,7 +173,7 @@ Coordination notes:
 - [x] **Iteration 16** — Align Android Gradle toolchain with Android Studio.
 - [x] **Iteration 17** — Silence repeated foreground-service notification sounds (BUG-5, manual verification pending).
 - [x] **Iteration 18** — Selective component build/install script (manual verification pending).
-- [ ] **Iteration 19** — Trust and server-truth foundation.
+- [x] **Iteration 19** — Trust and server-truth foundation (manual verification pending).
 - [ ] **Iteration 20** — End-to-end TLS transport (blocked by D1).
 - [ ] **Iteration 21** — Session and local-path safety.
 - [ ] **Iteration 22** — Core durability, consistency, and cleanup.
@@ -904,14 +904,15 @@ Corrections applied while consolidating:
 - Manual checks use `MANUAL_TESTS.md`; the draft's reference to a non-existent
   `MANUAL_TESTS_2027_1.md` was removed.
 - `HYG-3` was resolved by adding the missing Iteration 18 entry to the overview.
-- `CORE-1` and `CORE-2` should be handled first in Iteration 19: a previous race-test
-  attempt that stopped the server during `ServeTLS` triggered the `CORE-2` panic.
+- The previous race-test attempt that stopped the server during `ServeTLS` exposed
+  the `CORE-2` panic; both `CORE-1` and `CORE-2` are fixed in Iteration 19.
 - `AND-4` is partially addressed by Iteration 17 (silent channel and
   `setOnlyAlertOnce`); de-duplicating unchanged notification updates remains open.
 - `HYG-7` is a duplicate of `SEC-8` and is not scheduled separately.
 
-Current review status: **77 records** — 74 open, 1 partially addressed (`AND-4`),
-1 resolved (`HYG-3`), and 1 duplicate (`HYG-7`).
+Current review status: **77 records** — 69 open, 5 implemented (manual verification
+pending), 1 partially addressed (`AND-4`), 1 resolved (`HYG-3`), and 1 duplicate
+(`HYG-7`).
 
 ### Decision gates
 
@@ -947,27 +948,32 @@ section lists its items with checkboxes; full reproduction details remain in
 
 ---
 
-## Iteration 19 — Trust and Server-Truth Foundation (Planned; no blocking decision)
+## Iteration 19 — Trust and Server-Truth Foundation (Implemented; manual verification pending)
 
 **Goal:** make the existing security and failure-reporting guarantees true, and
 make failed CLI operations detectable by scripts.
 
-- [ ] `CORE-1` — complete the server-state accessor conversion, including
+- [x] `CORE-1` — complete the server-state accessor conversion, including
   `/api/info` and `/api/pair`, and add `-race` coverage for concurrent
   `Start`/`Stop` with in-flight requests (after `CORE-2` makes `ServeTLS`
   shutdown safe).
-- [ ] `CORE-2` — stop swallowing `ServeTLS` failures; clear advertised TLS
+- [x] `CORE-2` — stop swallowing `ServeTLS` failures; clear advertised TLS
   state/fields on failure, expose the error in status, and log it.
-- [ ] `SEC-3` — use protected-subtree semantics for system paths, share one list
+- [x] `SEC-3` — use protected-subtree semantics for system paths, share one list
   with the extension, normalize `..` before comparison, and keep legitimate home
   subfolders allowed.
-- [ ] `GNOME-9` — align the extension's client-side forbidden-path check with the
+- [x] `GNOME-9` — align the extension's client-side forbidden-path check with the
   shared engine rules and add `..`/trailing-slash tests.
-- [ ] `CLI-1` — return non-zero exit codes from failed `apsu` commands, propagate
+- [x] `CLI-1` — return non-zero exit codes from failed `apsu` commands, propagate
   `systemctl` failures, and add command error-path tests.
 
 **Verification:** regression tests for each item (including race, TLS-failure,
 path-table/fuzz, and CLI exit-code tests); `MANUAL_TESTS.md` → Review Iteration 19.
+
+**Notes:** `CORE-1` is covered by race tests for `/api/info` and `/api/pair` state
+reads; `CORE-2` is covered by closing the TLS listener and asserting discovery
+notifications plus cleared status/advertisement fields. `/tmp` remains exact-only:
+the `/tmp` root is rejected, but temp subdirectories remain valid sync sources.
 
 ---
 

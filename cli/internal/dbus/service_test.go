@@ -322,6 +322,34 @@ func TestDaemonClearSyncHistory(t *testing.T) {
 	}
 }
 
+func TestDaemonGetProtectedSyncPaths(t *testing.T) {
+	d := newTestDaemon(t, &fakeMounter{})
+	raw, dbusErr := d.GetProtectedSyncPaths()
+	if dbusErr != nil {
+		t.Fatalf("GetProtectedSyncPaths() failed: %v", dbusErr)
+	}
+	var policy apsusync.ProtectedSyncPathPolicy
+	if err := json.Unmarshal([]byte(raw), &policy); err != nil {
+		t.Fatalf("GetProtectedSyncPaths() returned invalid JSON: %v", err)
+	}
+	if len(policy.SystemRoots) == 0 || len(policy.ExactPaths) == 0 || len(policy.SensitiveHomePaths) == 0 {
+		t.Fatalf("incomplete protected-path policy: %+v", policy)
+	}
+	if policy.HomeDir == "" || policy.HomeParent != "/home" {
+		t.Fatalf("protected-path home metadata = %+v", policy)
+	}
+	foundEtc := false
+	for _, root := range policy.SystemRoots {
+		if root == "/etc" {
+			foundEtc = true
+			break
+		}
+	}
+	if !foundEtc {
+		t.Fatalf("protected-path policy is missing /etc: %+v", policy)
+	}
+}
+
 func TestDaemonSyncDeviceValidation(t *testing.T) {
 	d := newTestDaemon(t, &fakeMounter{})
 	if ok, _, message, dbusErr := d.SyncDevice("", "", 0); ok || message != "No device found to sync" || dbusErr != nil {

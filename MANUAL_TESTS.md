@@ -374,6 +374,8 @@ upgrade behavior.
   rejected in the dialog, and the same paths must remain rejected when supplied
   outside the dialog.
 - [ ] Confirm a legitimate subfolder such as `/home/<user>/Music` is still accepted.
+- [ ] Confirm `/tmp` itself is rejected but a subdirectory such as
+  `/tmp/apsu-sync-source` is accepted.
 - [ ] Cause `apsu pair`, `apsu mount`, `apsu sync`, and a `service` command to fail;
   `echo $?` must be non-zero. Successful commands must still return zero.
 - [ ] Occupy the TLS listener port before starting the server. The server must

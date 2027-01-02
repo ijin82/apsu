@@ -3,13 +3,17 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"apsu/core/internal/auth"
 	"apsu/core/internal/storage"
@@ -407,6 +411,146 @@ func TestServerSecurityHardening(t *testing.T) {
 	if pResp.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("expected 429 Too Many Requests on /api/pair after 5 failed attempts, got %d", pResp.StatusCode)
 	}
+}
+
+func TestStopClearsTLSStateAndStatus(t *testing.T) {
+	_, _, srv, _, _ := setupTestEnv(t)
+	if err := srv.Start(); err != nil {
+		t.Fatalf("failed to start server: %v", err)
+	}
+	if status := srv.Status(); !status.Running || status.TLSPort == 0 || status.CertFingerprint == "" {
+		t.Fatalf("status while running = %+v", status)
+	}
+	if err := srv.Stop(); err != nil {
+		t.Fatalf("Stop() failed: %v", err)
+	}
+	status := srv.Status()
+	if status.Running || status.TLSPort != 0 || status.CertFingerprint != "" || status.TLSError != "" {
+		t.Fatalf("status after stop = %+v", status)
+	}
+}
+
+func TestTLSFailureClearsAdvertisementAndNotifies(t *testing.T) {
+	_, _, srv, _, _ := setupTestEnv(t)
+	notified := make(chan struct{}, 1)
+	srv.SetTLSStateChangeHandler(func() {
+		select {
+		case notified <- struct{}{}:
+		default:
+		}
+	})
+	if err := srv.Start(); err != nil {
+		t.Fatalf("failed to start server: %v", err)
+	}
+	defer srv.Stop()
+
+	srv.mu.Lock()
+	tlsListener := srv.tlsListener
+	srv.mu.Unlock()
+	if tlsListener == nil {
+		t.Fatal("TLS listener was not created")
+	}
+	if err := tlsListener.Close(); err != nil {
+		t.Fatalf("failed to close TLS listener: %v", err)
+	}
+
+	select {
+	case <-notified:
+	case <-time.After(3 * time.Second):
+		t.Fatal("TLS failure handler was not called")
+	}
+
+	status := srv.Status()
+	if !status.Running || status.TLSPort != 0 || status.CertFingerprint != "" || status.TLSError == "" {
+		t.Fatalf("status after TLS failure = %+v", status)
+	}
+
+	baseURL := "http://127.0.0.1:" + httpPortString(srv.Port())
+	resp, err := http.Get(baseURL + "/api/info")
+	if err != nil {
+		t.Fatalf("GET /api/info failed: %v", err)
+	}
+	defer resp.Body.Close()
+	var info InfoResponse
+	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
+		t.Fatalf("failed to decode /api/info: %v", err)
+	}
+	if info.TLSPort != 0 || info.CertFingerprint != "" {
+		t.Fatalf("/api/info advertised failed TLS: %+v", info)
+	}
+}
+
+func TestInfoHandlerConcurrentStateUpdates(t *testing.T) {
+	_, _, srv, _, _ := setupTestEnv(t)
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			srv.mu.Lock()
+			srv.boundTLSPort++
+			srv.certFingerprint = "fp"
+			srv.boundTLSPort--
+			srv.mu.Unlock()
+		}
+	}()
+
+	for i := 0; i < 200; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/api/info", nil)
+		rec := httptest.NewRecorder()
+		srv.handleInfo(rec, req)
+		if rec.Code != http.StatusOK {
+			close(stop)
+			wg.Wait()
+			t.Fatalf("handleInfo status = %d", rec.Code)
+		}
+	}
+	close(stop)
+	wg.Wait()
+}
+
+func TestPairHandlerConcurrentStateUpdates(t *testing.T) {
+	_, pairingMgr, srv, _, _ := setupTestEnv(t)
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			srv.mu.Lock()
+			srv.boundTLSPort++
+			srv.certFingerprint = "fp"
+			srv.boundTLSPort--
+			srv.mu.Unlock()
+		}
+	}()
+
+	for i := 0; i < 20; i++ {
+		pin, _ := pairingMgr.GeneratePIN()
+		body, _ := json.Marshal(PairRequest{PIN: pin, DeviceName: fmt.Sprintf("race-%d", i)})
+		req := httptest.NewRequest(http.MethodPost, "/api/pair", bytes.NewReader(body))
+		req.RemoteAddr = "192.0.2.1:1234"
+		rec := httptest.NewRecorder()
+		srv.handlePair(rec, req)
+		if rec.Code != http.StatusOK {
+			close(stop)
+			wg.Wait()
+			t.Fatalf("handlePair status = %d body=%s", rec.Code, rec.Body.String())
+		}
+	}
+	close(stop)
+	wg.Wait()
 }
 
 func httpPortString(port int) string {

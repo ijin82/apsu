@@ -108,39 +108,103 @@ func (p *syncProgressReporter) finish(status, summary, errMsg string, total Sync
 	_ = client.FinishSyncSession(p.ip, p.port, p.token, update)
 }
 
-// IsProtectedPath checks whether a directory is a system root or sensitive user folder.
-func IsProtectedPath(path string) (bool, string) {
-	clean := filepath.Clean(path)
-	if clean == "/" || clean == "/home" || clean == "/etc" || clean == "/usr" ||
-		clean == "/var" || clean == "/bin" || clean == "/sbin" || clean == "/boot" ||
-		clean == "/root" || clean == "/sys" || clean == "/proc" || clean == "/dev" ||
-		clean == "/run" || clean == "/tmp" || clean == "/lost+found" {
-		return true, fmt.Sprintf("'%s' is a protected system directory", clean)
-	}
+// ProtectedSyncPathPolicy is the client-safe description of paths that cannot be
+// used as sync sources. The daemon exposes it over D-Bus so the GNOME extension
+// and the engine validate against the same rules.
+type ProtectedSyncPathPolicy struct {
+	SystemRoots        []string `json:"system_roots"`
+	ExactPaths         []string `json:"exact_paths"`
+	SensitiveHomePaths []string `json:"sensitive_home_paths"`
+	HomeDir            string   `json:"home_dir,omitempty"`
+	HomeParent         string   `json:"home_parent,omitempty"`
+}
 
+var protectedSystemRoots = []string{
+	"/etc", "/usr", "/var", "/bin", "/sbin", "/boot", "/root",
+	"/sys", "/proc", "/dev", "/run", "/lost+found",
+}
+
+var sensitiveHomeEntries = []string{
+	".ssh", ".gnupg", ".config", ".local", ".password-store", ".pki",
+}
+
+// GetProtectedSyncPathPolicy returns the current protected-path policy for the
+// daemon's user. The list is derived from one place so all clients agree.
+func GetProtectedSyncPathPolicy() ProtectedSyncPathPolicy {
 	homeDir, err := os.UserHomeDir()
-	if err == nil && homeDir != "" {
-		cleanHome := filepath.Clean(homeDir)
-		if clean == cleanHome {
-			return true, fmt.Sprintf("mapping the entire home directory '%s' is not allowed", clean)
-		}
+	if err != nil {
+		homeDir = ""
+	}
+	return protectedSyncPathPolicyForHome(homeDir)
+}
 
-		sensitiveDirs := []string{
-			filepath.Join(cleanHome, ".ssh"),
-			filepath.Join(cleanHome, ".gnupg"),
-			filepath.Join(cleanHome, ".config"),
-			filepath.Join(cleanHome, ".local"),
-			filepath.Join(cleanHome, ".password-store"),
-			filepath.Join(cleanHome, ".pki"),
-		}
-		for _, s := range sensitiveDirs {
-			if clean == s || strings.HasPrefix(clean, s+string(filepath.Separator)) {
-				return true, fmt.Sprintf("'%s' is inside a protected user security directory (%s)", clean, s)
-			}
+func protectedSyncPathPolicyForHome(homeDir string) ProtectedSyncPathPolicy {
+	cleanHome := ""
+	if homeDir != "" {
+		cleanHome = filepath.Clean(homeDir)
+	}
+	// /tmp itself is protected, but temp subdirectories are valid sync sources
+	// (and are used heavily by test suites).
+	exactPaths := []string{"/", "/home", "/tmp"}
+	sensitivePaths := make([]string, 0, len(sensitiveHomeEntries))
+	if cleanHome != "" {
+		exactPaths = append(exactPaths, cleanHome)
+		for _, entry := range sensitiveHomeEntries {
+			sensitivePaths = append(sensitivePaths, filepath.Join(cleanHome, entry))
 		}
 	}
+	return ProtectedSyncPathPolicy{
+		SystemRoots:        append([]string(nil), protectedSystemRoots...),
+		ExactPaths:         exactPaths,
+		SensitiveHomePaths: sensitivePaths,
+		HomeDir:            cleanHome,
+		HomeParent:         "/home",
+	}
+}
 
+// IsProtectedPath checks whether a directory is a protected system path, the
+// current user's entire home directory, or another user's home subtree.
+func IsProtectedPath(path string) (bool, string) {
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		homeDir = ""
+	}
+	return isProtectedPath(path, homeDir)
+}
+
+func isProtectedPath(path, homeDir string) (bool, string) {
+	clean := filepath.Clean(path)
+	policy := protectedSyncPathPolicyForHome(homeDir)
+
+	for _, exact := range policy.ExactPaths {
+		if clean == exact {
+			return true, fmt.Sprintf("'%s' is a protected path and cannot be used as a sync source", clean)
+		}
+	}
+	for _, root := range policy.SystemRoots {
+		if isSameOrUnder(clean, root) {
+			return true, fmt.Sprintf("'%s' is inside protected system directory '%s'", clean, root)
+		}
+	}
+	for _, root := range policy.SensitiveHomePaths {
+		if isSameOrUnder(clean, root) {
+			return true, fmt.Sprintf("'%s' is inside protected user security directory '%s'", clean, root)
+		}
+	}
+	if policy.HomeParent != "" && isSameOrUnder(clean, policy.HomeParent) {
+		if policy.HomeDir != "" && isSameOrUnder(clean, policy.HomeDir) {
+			return false, ""
+		}
+		return true, fmt.Sprintf("'%s' is inside another user's home directory", clean)
+	}
 	return false, ""
+}
+
+func isSameOrUnder(path, root string) bool {
+	if path == root {
+		return true
+	}
+	return strings.HasPrefix(path, root+string(filepath.Separator))
 }
 
 // SyncDevice synchronizes all configured syncable folders for a given device.

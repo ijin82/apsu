@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"apsu/cli/internal/discovery"
 	"apsu/cli/internal/keyring"
 	apsusync "apsu/cli/internal/sync"
 )
@@ -80,9 +82,13 @@ func TestVersionCommand(t *testing.T) {
 	t.Cleanup(func() { Version = old })
 	Version = "v9.8.7"
 
+	var runErr error
 	output := captureStdout(t, func() {
-		versionCmd.Run(versionCmd, nil)
+		runErr = versionCmd.RunE(versionCmd, nil)
 	})
+	if runErr != nil {
+		t.Fatalf("version command failed: %v", runErr)
+	}
 	if output != "Apsu v9.8.7\n" {
 		t.Fatalf("version output = %q", output)
 	}
@@ -122,9 +128,13 @@ func TestPairCommandInvalidPIN(t *testing.T) {
 	pairPort = 8484
 	pairPIN = "123"
 
+	var runErr error
 	output := captureStdout(t, func() {
-		pairCmd.Run(pairCmd, nil)
+		runErr = pairCmd.RunE(pairCmd, nil)
 	})
+	if runErr == nil {
+		t.Fatal("pair command returned nil for an invalid PIN")
+	}
 	if !strings.Contains(output, "Invalid PIN") {
 		t.Fatalf("pair output = %q", output)
 	}
@@ -153,9 +163,13 @@ func TestSyncCommandValidationWithoutNetwork(t *testing.T) {
 
 	syncList = false
 	syncMap = "invalid-map"
+	var runErr error
 	output := captureStdout(t, func() {
-		syncCmd.Run(syncCmd, nil)
+		runErr = syncCmd.RunE(syncCmd, nil)
 	})
+	if runErr == nil {
+		t.Fatal("sync command returned nil for an invalid --map value")
+	}
 	if !strings.Contains(output, "Invalid --map format") {
 		t.Fatalf("sync --map output = %q", output)
 	}
@@ -163,8 +177,11 @@ func TestSyncCommandValidationWithoutNetwork(t *testing.T) {
 	syncList = true
 	syncMap = ""
 	output = captureStdout(t, func() {
-		syncCmd.Run(syncCmd, nil)
+		runErr = syncCmd.RunE(syncCmd, nil)
 	})
+	if runErr != nil {
+		t.Fatalf("sync --list failed: %v", runErr)
+	}
 	if !strings.Contains(output, "Sync Folder Mappings") || !strings.Contains(output, "Music") {
 		t.Fatalf("sync --list output = %q", output)
 	}
@@ -182,11 +199,55 @@ func TestSyncCommandNoPairedDevice(t *testing.T) {
 	syncList = false
 	syncMap = ""
 
+	var runErr error
 	output := captureStdout(t, func() {
-		syncCmd.Run(syncCmd, nil)
+		runErr = syncCmd.RunE(syncCmd, nil)
 	})
+	if runErr == nil {
+		t.Fatal("sync command returned nil without a paired device")
+	}
 	if !strings.Contains(output, "No device specified") {
 		t.Fatalf("sync output = %q", output)
+	}
+}
+
+func TestMountCommandNoDeviceReturnsError(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := keyring.SaveConfig(keyring.Config{}); err != nil {
+		t.Fatalf("SaveConfig() failed: %v", err)
+	}
+	oldScan := scanDevices
+	t.Cleanup(func() { scanDevices = oldScan })
+	scanDevices = func(time.Duration) ([]discovery.DiscoveredDevice, error) {
+		return nil, nil
+	}
+
+	var runErr error
+	output := captureStdout(t, func() {
+		runErr = mountCmd.RunE(mountCmd, nil)
+	})
+	if runErr == nil {
+		t.Fatal("mount command returned nil without a device")
+	}
+	if !strings.Contains(output, "Phone not found") {
+		t.Fatalf("mount output = %q", output)
+	}
+}
+
+func TestServiceCommandPropagatesFailure(t *testing.T) {
+	fakeBin := t.TempDir()
+	script := "#!/bin/sh\necho simulated-systemctl-failure >&2\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(fakeBin, "systemctl"), []byte(script), 0755); err != nil {
+		t.Fatalf("failed to write fake systemctl: %v", err)
+	}
+	t.Setenv("PATH", fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	var runErr error
+	_ = captureStdout(t, func() {
+		runErr = serviceStartCmd.RunE(serviceStartCmd, nil)
+	})
+	if runErr == nil {
+		t.Fatal("service start returned nil when systemctl failed")
 	}
 }
 
@@ -196,16 +257,24 @@ func TestUnmountAndStatusCommandsWithoutDevices(t *testing.T) {
 		t.Fatalf("SaveConfig() failed: %v", err)
 	}
 
+	var unmountErr error
 	unmountOutput := captureStdout(t, func() {
-		unmountCmd.Run(unmountCmd, nil)
+		unmountErr = unmountCmd.RunE(unmountCmd, nil)
 	})
+	if unmountErr == nil {
+		t.Fatal("unmount command returned nil without a known phone")
+	}
 	if !strings.Contains(unmountOutput, "No known phone recorded") {
 		t.Fatalf("unmount output = %q", unmountOutput)
 	}
 
+	var statusErr error
 	statusOutput := captureStdout(t, func() {
-		statusCmd.Run(statusCmd, nil)
+		statusErr = statusCmd.RunE(statusCmd, nil)
 	})
+	if statusErr != nil {
+		t.Fatalf("status command failed: %v", statusErr)
+	}
 	if !strings.Contains(statusOutput, "No paired devices") {
 		t.Fatalf("status output = %q", statusOutput)
 	}
@@ -226,9 +295,13 @@ func TestSyncHistoryCommand(t *testing.T) {
 	oldLimit := syncHistoryLimit
 	t.Cleanup(func() { syncHistoryLimit = oldLimit })
 	syncHistoryLimit = 5
+	var runErr error
 	output := captureStdout(t, func() {
-		syncHistoryCmd.Run(syncHistoryCmd, nil)
+		runErr = syncHistoryCmd.RunE(syncHistoryCmd, nil)
 	})
+	if runErr != nil {
+		t.Fatalf("sync history command failed: %v", runErr)
+	}
 	for _, want := range []string{"CREATE FILE", "Status: SUCCESS", "done"} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("sync history output missing %q: %q", want, output)
@@ -251,9 +324,13 @@ func TestSyncHistoryClearCommand(t *testing.T) {
 	oldClear := syncHistoryClear
 	t.Cleanup(func() { syncHistoryClear = oldClear })
 	syncHistoryClear = true
+	var runErr error
 	output := captureStdout(t, func() {
-		syncHistoryCmd.Run(syncHistoryCmd, nil)
+		runErr = syncHistoryCmd.RunE(syncHistoryCmd, nil)
 	})
+	if runErr != nil {
+		t.Fatalf("sync history --clear command failed: %v", runErr)
+	}
 	if !strings.Contains(output, "Sync history cleared") {
 		t.Fatalf("clear output = %q", output)
 	}

@@ -424,6 +424,15 @@ func (d *DaemonService) GetSyncHistory(limit int) (string, *godbus.Error) {
 	return string(data), nil
 }
 
+func (d *DaemonService) GetProtectedSyncPaths() (string, *godbus.Error) {
+	policy := apsusync.GetProtectedSyncPathPolicy()
+	data, err := json.Marshal(policy)
+	if err != nil {
+		return "", godbus.NewError("org.apsu.Error.ProtectedPaths", []interface{}{err.Error()})
+	}
+	return string(data), nil
+}
+
 func (d *DaemonService) ClearSyncHistory() (bool, *godbus.Error) {
 	logPath, err := apsusync.GetLogPath()
 	if err != nil {

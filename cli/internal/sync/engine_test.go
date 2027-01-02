@@ -201,6 +201,13 @@ func TestIsProtectedPath(t *testing.T) {
 		{"/usr", true},
 		{"/var", true},
 		{"/tmp", true},
+		{"/tmp/apsu-sync-source", false},
+		{"/etc/ssh", true},
+		{"/usr/share", true},
+		{"/usr/share/doc", true},
+		{"/home/apsu-other-user", true},
+		{"/home/apsu-other-user/Downloads", true},
+		{filepath.Join(home, "..", "etc"), true},
 		{home, true},
 		{filepath.Join(home, ".ssh"), true},
 		{filepath.Join(home, ".ssh", "id_rsa"), true},
@@ -210,6 +217,7 @@ func TestIsProtectedPath(t *testing.T) {
 		{filepath.Join(home, "Music"), false},
 		{filepath.Join(home, "Documents", "Apsu"), false},
 		{filepath.Join(home, "Downloads"), false},
+		{"/etc-not-protected", false},
 	}
 
 	for _, tt := range tests {

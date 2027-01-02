@@ -28,6 +28,9 @@ type Server struct {
 	boundPort       int
 	boundTLSPort    int
 	certFingerprint string
+	tlsError        string
+
+	tlsStateChangeHandler func()
 
 	activityMu         sync.Mutex
 	lastClientActivity time.Time
@@ -49,6 +52,7 @@ type Status struct {
 	CertFingerprint    string `json:"cert_fingerprint,omitempty"`
 	LastClientActivity string `json:"last_client_activity,omitempty"`
 	ClientConnected    bool   `json:"client_connected"`
+	TLSError           string `json:"tls_error,omitempty"`
 }
 
 type PairRequest struct {
@@ -82,6 +86,11 @@ func (s *Server) Start() error {
 	if s.running {
 		return fmt.Errorf("server already running")
 	}
+	s.tlsError = ""
+	s.boundTLSPort = 0
+	s.certFingerprint = ""
+	s.tlsServer = nil
+	s.tlsListener = nil
 
 	cfg := s.store.GetConfig()
 	addr := fmt.Sprintf("0.0.0.0:%d", cfg.Port)
@@ -98,7 +107,9 @@ func (s *Server) Start() error {
 	certPath := filepath.Join(configDir, "server.crt")
 	keyPath := filepath.Join(configDir, "server.key")
 	fp, err := EnsureTLSCertificate(certPath, keyPath, []string{cfg.ServerName}, GetLocalIPs())
-	if err == nil {
+	if err != nil {
+		s.tlsError = fmt.Sprintf("failed to prepare TLS certificate: %v", err)
+	} else {
 		s.certFingerprint = fp
 		tlsAddr := fmt.Sprintf("0.0.0.0:%d", s.boundPort+1)
 		tlsLn, tlsErr := net.Listen("tcp", tlsAddr)
@@ -108,6 +119,9 @@ func (s *Server) Start() error {
 		if tlsErr == nil {
 			s.tlsListener = tlsLn
 			s.boundTLSPort = tlsLn.Addr().(*net.TCPAddr).Port
+		} else {
+			s.certFingerprint = ""
+			s.tlsError = fmt.Sprintf("failed to listen for TLS: %v", tlsErr)
 		}
 	}
 
@@ -156,17 +170,20 @@ func (s *Server) Start() error {
 	}
 
 	s.running = true
+	httpServer := s.httpServer
 
 	go func() {
-		if err := s.httpServer.Serve(ln); err != nil && err != http.ErrServerClosed {
+		if err := httpServer.Serve(ln); err != nil && err != http.ErrServerClosed {
 			s.mu.Lock()
-			s.running = false
+			if s.httpServer == httpServer {
+				s.running = false
+			}
 			s.mu.Unlock()
 		}
 	}()
 
 	if s.tlsListener != nil {
-		s.tlsServer = &http.Server{
+		tlsServer := &http.Server{
 			Handler:           mux,
 			ReadTimeout:       1 * time.Hour,
 			WriteTimeout:      1 * time.Hour,
@@ -174,8 +191,12 @@ func (s *Server) Start() error {
 			IdleTimeout:       120 * time.Second,
 			MaxHeaderBytes:    1 << 20,
 		}
+		s.tlsServer = tlsServer
+		tlsListener := s.tlsListener
 		go func() {
-			_ = s.tlsServer.ServeTLS(s.tlsListener, certPath, keyPath)
+			if err := tlsServer.ServeTLS(tlsListener, certPath, keyPath); err != nil && err != http.ErrServerClosed {
+				s.handleTLSFailure(tlsServer, err)
+			}
 		}()
 	}
 
@@ -184,33 +205,70 @@ func (s *Server) Start() error {
 
 func (s *Server) Stop() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if !s.running || s.httpServer == nil {
+	if s.httpServer == nil && s.tlsServer == nil {
+		s.mu.Unlock()
 		return nil
 	}
+	httpServer := s.httpServer
+	tlsServer := s.tlsServer
+	s.running = false
+	s.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
 	var firstErr error
-	if s.tlsServer != nil {
-		if err := s.tlsServer.Shutdown(ctx); err != nil {
+	if tlsServer != nil {
+		if err := tlsServer.Shutdown(ctx); err != nil {
 			firstErr = err
 		}
-		s.tlsServer = nil
-		s.tlsListener = nil
-		s.boundTLSPort = 0
 	}
 
-	err := s.httpServer.Shutdown(ctx)
+	err := httpServer.Shutdown(ctx)
 	if firstErr != nil && err == nil {
 		err = firstErr
 	}
-	s.running = false
-	s.httpServer = nil
-	s.listener = nil
+
+	s.mu.Lock()
+	if s.httpServer == httpServer {
+		s.httpServer = nil
+		s.listener = nil
+	}
+	if s.tlsServer == tlsServer {
+		s.tlsServer = nil
+		s.tlsListener = nil
+		s.boundTLSPort = 0
+		s.certFingerprint = ""
+		s.tlsError = ""
+	}
+	s.mu.Unlock()
 	return err
+}
+
+func (s *Server) handleTLSFailure(server *http.Server, err error) {
+	s.mu.Lock()
+	if s.tlsServer != server {
+		s.mu.Unlock()
+		return
+	}
+	s.tlsServer = nil
+	s.tlsListener = nil
+	s.boundTLSPort = 0
+	s.certFingerprint = ""
+	s.tlsError = fmt.Sprintf("TLS listener failed: %v", err)
+	handler := s.tlsStateChangeHandler
+	s.mu.Unlock()
+
+	fmt.Printf("Apsu TLS error: %v\n", err)
+	if handler != nil {
+		handler()
+	}
+}
+
+func (s *Server) SetTLSStateChangeHandler(handler func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tlsStateChangeHandler = handler
 }
 
 func (s *Server) IsRunning() bool {
@@ -243,6 +301,7 @@ func (s *Server) Status() Status {
 	port := s.boundPort
 	tlsPort := s.boundTLSPort
 	fingerprint := s.certFingerprint
+	tlsError := s.tlsError
 	s.mu.RUnlock()
 
 	last := s.lastClientActivityTime()
@@ -251,6 +310,7 @@ func (s *Server) Status() Status {
 		Port:            port,
 		TLSPort:         tlsPort,
 		CertFingerprint: fingerprint,
+		TLSError:        tlsError,
 	}
 	if !last.IsZero() {
 		status.LastClientActivity = last.UTC().Format(time.RFC3339)
@@ -315,8 +375,8 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		Success:         true,
 		Token:           token,
 		ServerName:      cfg.ServerName,
-		TLSPort:         s.boundTLSPort,
-		CertFingerprint: s.certFingerprint,
+		TLSPort:         s.TLSPort(),
+		CertFingerprint: s.CertFingerprint(),
 	})
 }
 
@@ -551,9 +611,9 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(InfoResponse{
 		Name:            cfg.ServerName,
 		Version:         "1.0",
-		Port:            s.boundPort,
-		TLSPort:         s.boundTLSPort,
-		CertFingerprint: s.certFingerprint,
+		Port:            s.Port(),
+		TLSPort:         s.TLSPort(),
+		CertFingerprint: s.CertFingerprint(),
 		Folders:         pubFolders,
 	})
 }
