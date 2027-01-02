@@ -51,6 +51,11 @@
   Synthetic menu-item clicks closed the panel without activating the action, so
   menu-driven Mount/Unmount and the Quick Settings daemon toggle remain unchecked
   pending manual verification.
+- 2027-01-02 — same device: paired a temporary TLS client `ManualTestPC` with a
+  generated PIN (PIN and token were not recorded), verified the device appeared in
+  the paired list with a last-accessed value, revoked it through the app, and
+  confirmed the revocation survived an app restart. The revoked token returned
+  `401` on `/api/auth/verify` and on a WebDAV `PROPFIND`.
 
 ---
 
@@ -97,9 +102,9 @@
   cover folder configuration and sync flags in JSON; app relaunch remains manual.
 
 ### Paired Devices
-- [ ] A PC that pairs with the correct PIN appears in the paired-devices list with
+- [x] A PC that pairs with the correct PIN appears in the paired-devices list with
   its name and last-used value.
-- [ ] Revoking a device removes it from the list, invalidates its token for WebDAV
+- [x] Revoking a device removes it from the list, invalidates its token for WebDAV
   access, and persists after restart.
 - [x] Revoke confirmation dialog explains the consequence; cancel leaves the device
   active.
@@ -130,7 +135,7 @@
   and no folder is added.
 - [x] Change the device name, restart the app, and verify it persists while existing
   folders and trusted devices are preserved.
-- [ ] Revoke a trusted device and verify it disappears from the app and config while
+- [x] Revoke a trusted device and verify it disappears from the app and config while
   its token no longer grants WebDAV access.
 - [x] Start/stop the server and verify JNI and the foreground service still behave
   after moving config/folder logic into pure Kotlin classes.
