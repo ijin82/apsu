@@ -3,7 +3,6 @@ package sync
 import (
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -38,30 +37,12 @@ func newUploadTestServer(
 			*mkcols = append(*mkcols, r.URL.Path)
 			mu.Unlock()
 			w.WriteHeader(http.StatusCreated)
-		case http.MethodPut:
+		case http.MethodPost:
 			data, _ := io.ReadAll(r.Body)
 			mu.Lock()
-			uploads[strings.TrimPrefix(r.URL.Path, "/")] = string(data)
+			uploads[strings.TrimPrefix(r.URL.Path, "/api/sync/upload/")] = string(data)
 			mu.Unlock()
-			w.WriteHeader(http.StatusCreated)
-		case "MOVE":
-			destURL, err := url.Parse(r.Header.Get("Destination"))
-			if err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			src := strings.TrimPrefix(r.URL.Path, "/")
-			dest := strings.TrimPrefix(destURL.Path, "/")
-			mu.Lock()
-			if data, ok := uploads[src]; ok {
-				uploads[dest] = data
-				delete(uploads, src)
-				mu.Unlock()
-				w.WriteHeader(http.StatusCreated)
-			} else {
-				mu.Unlock()
-				w.WriteHeader(http.StatusNotFound)
-			}
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			w.WriteHeader(http.StatusMethodNotAllowed)
 		}

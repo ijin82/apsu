@@ -549,6 +549,10 @@ func ListRemoteTreeSecure(ip string, port, tlsPort int, certFP, token, folderNam
 
 // UploadFileSecure uploads a local file over TLS when configured, verifying cert fingerprint
 func UploadFileSecure(ip string, port, tlsPort int, certFP string, token string, remotePath string, localPath string) error {
+	return putFileSecure(ip, port, tlsPort, certFP, token, "", remotePath, localPath)
+}
+
+func putFileSecure(ip string, port, tlsPort int, certFP, token, prefix, remotePath, localPath string) error {
 	file, err := os.Open(localPath)
 	if err != nil {
 		return err
@@ -560,15 +564,17 @@ func UploadFileSecure(ip string, port, tlsPort int, certFP string, token string,
 		return err
 	}
 
-	parts := strings.Split(strings.TrimPrefix(remotePath, "/"), "/")
-	for i, p := range parts {
-		parts[i] = url.PathEscape(p)
-	}
-	escapedPath := strings.Join(parts, "/")
-
 	httpClient, baseURL := getHTTPClientAndBaseURL(ip, port, tlsPort, certFP, 10*time.Minute)
-	uploadURL := fmt.Sprintf("%s/%s", baseURL, escapedPath)
-	req, err := http.NewRequest("PUT", uploadURL, file)
+	uploadURL := fmt.Sprintf("%s%s/%s", baseURL, prefix, escapeRemotePath(remotePath))
+	var body io.Reader = file
+	if fi.Size() == 0 {
+		body = http.NoBody
+	}
+	method := http.MethodPut
+	if prefix != "" {
+		method = http.MethodPost
+	}
+	req, err := http.NewRequest(method, uploadURL, body)
 	if err != nil {
 		return err
 	}
@@ -582,6 +588,9 @@ func UploadFileSecure(ip string, port, tlsPort int, certFP string, token string,
 	}
 	defer resp.Body.Close()
 
+	if prefix != "" && resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("atomic upload of %s failed: status %d", remotePath, resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusNoContent {
 		return fmt.Errorf("PUT %s failed: status %d", remotePath, resp.StatusCode)
 	}
@@ -604,49 +613,10 @@ func IsAtomicUploadTemp(remotePath string) bool {
 	return strings.HasPrefix(path.Base(strings.TrimSuffix(remotePath, "/")), atomicUploadTempPrefix)
 }
 
-// MoveRemoteSecure atomically moves one remote path over another using WebDAV MOVE.
-func MoveRemoteSecure(ip string, port, tlsPort int, certFP, token, oldPath, newPath string) error {
-	httpClient, baseURL := getHTTPClientAndBaseURL(ip, port, tlsPort, certFP, 30*time.Second)
-	oldURL := fmt.Sprintf("%s/%s", baseURL, escapeRemotePath(oldPath))
-	newURL := fmt.Sprintf("%s/%s", baseURL, escapeRemotePath(newPath))
-	req, err := http.NewRequest("MOVE", oldURL, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Destination", newURL)
-	req.Header.Set("Overwrite", "T")
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("MOVE %s -> %s failed: status %d", oldPath, newPath, resp.StatusCode)
-	}
-	return nil
-}
-
-// UploadFileAtomicSecure uploads to a temporary name in the target directory and
-// then moves it into place, preventing interrupted transfers from leaving a
-// truncated destination file.
+// UploadFileAtomicSecure uses the server's atomic-replacement endpoint. It
+// never falls back to WebDAV MOVE, which can delete the previous destination.
 func UploadFileAtomicSecure(ip string, port, tlsPort int, certFP, token, remotePath, localPath string) error {
-	cleanPath := strings.TrimPrefix(remotePath, "/")
-	dir := path.Dir(cleanPath)
-	tmpName := fmt.Sprintf("%s%d-%s", atomicUploadTempPrefix, time.Now().UnixNano(), path.Base(cleanPath))
-	tmpPath := tmpName
-	if dir != "." && dir != "/" {
-		tmpPath = dir + "/" + tmpName
-	}
-	if err := UploadFileSecure(ip, port, tlsPort, certFP, token, tmpPath, localPath); err != nil {
-		_ = DeleteRemoteSecure(ip, port, tlsPort, certFP, token, tmpPath)
-		return err
-	}
-	if err := MoveRemoteSecure(ip, port, tlsPort, certFP, token, tmpPath, cleanPath); err != nil {
-		_ = DeleteRemoteSecure(ip, port, tlsPort, certFP, token, tmpPath)
-		return fmt.Errorf("atomic replace of %s failed: %w", cleanPath, err)
-	}
-	return nil
+	return putFileSecure(ip, port, tlsPort, certFP, token, "/api/sync/upload", remotePath, localPath)
 }
 
 // DeleteRemoteSecure deletes a remote file or directory over TLS when configured

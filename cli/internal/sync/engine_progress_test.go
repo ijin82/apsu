@@ -59,11 +59,9 @@ func TestSyncEngineReportsProgress(t *testing.T) {
 				writeRemoteTree(w, "Docs", nil, map[string]bool{"Docs": true})
 			case "MKCOL":
 				w.WriteHeader(http.StatusCreated)
-			case http.MethodPut:
+			case http.MethodPost:
 				_, _ = io.Copy(io.Discard, r.Body)
-				w.WriteHeader(http.StatusCreated)
-			case "MOVE":
-				w.WriteHeader(http.StatusCreated)
+				w.WriteHeader(http.StatusNoContent)
 			default:
 				w.WriteHeader(http.StatusMethodNotAllowed)
 			}

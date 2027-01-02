@@ -319,7 +319,7 @@ To prevent accidental data loss:
 - **Root Storage Protection**: You cannot mark the root of Android internal storage (`/storage/emulated/0`) as a sync target.
 - **Desktop System Path Protection**: The sync engine strictly refuses to use `/`, `/home`, your entire user home directory (`~`), `/etc`, `/usr`, or other system directories as a sync source.
 - **Mass-Deletion Guard**: Sync aborts when the local source is empty while the remote tree is not, or when more than half of the remote files and directories would be deleted (for trees with at least five entries). Use `apsu sync --allow-mass-deletion` only when the deletion is intentional.
-- **Atomic Uploads**: Files are uploaded to a temporary `.apsu-tmp-*` remote name and moved into place, so an interrupted transfer cannot replace a good file with a partial one. Leftover temporary files are removed on the next sync.
+- **Atomic Uploads**: The phone stages each incoming file in its destination directory and publishes it with a single rename only after receiving the complete file. The desktop does not fall back to unsafe WebDAV overwrite if the phone lacks the atomic upload endpoint; update both components together.
 
 ### Setup Guide:
 1. **On your phone**: In Apsu, tap **Add Folder**, select or create a dedicated target folder (e.g., `Music`, `Podcasts`, or `Coub`), check **"Syncable folder (Desktop ➔ Phone)"**, and tap **Add**.

@@ -176,26 +176,11 @@ func TestSyncDeviceUpdatesFile(t *testing.T) {
 			http.NotFound(w, r)
 		case "PROPFIND":
 			writeRemoteTree(w, "Music", remoteFiles, map[string]bool{"Music": true})
-		case http.MethodPut:
+		case http.MethodPost:
 			data, _ := io.ReadAll(r.Body)
 			uploadedContent = string(data)
-			remoteFiles[strings.TrimPrefix(r.URL.Path, "/")] = uploadedContent
-			w.WriteHeader(http.StatusCreated)
-		case "MOVE":
-			destURL, err := url.Parse(r.Header.Get("Destination"))
-			if err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			src := strings.TrimPrefix(r.URL.Path, "/")
-			dest := strings.TrimPrefix(destURL.Path, "/")
-			if content, ok := remoteFiles[src]; ok {
-				remoteFiles[dest] = content
-				delete(remoteFiles, src)
-				w.WriteHeader(http.StatusCreated)
-			} else {
-				w.WriteHeader(http.StatusNotFound)
-			}
+			remoteFiles[strings.TrimPrefix(r.URL.Path, "/api/sync/upload/")] = uploadedContent
+			w.WriteHeader(http.StatusNoContent)
 		case http.MethodDelete:
 			w.WriteHeader(http.StatusNoContent)
 		}
@@ -243,7 +228,7 @@ func TestSyncDeviceUploadErrorAndConnectionLost(t *testing.T) {
 			http.NotFound(w, r)
 		case "PROPFIND":
 			writeRemoteTree(w, "Music", nil, map[string]bool{"Music": true})
-		case http.MethodPut:
+		case http.MethodPost:
 			w.WriteHeader(http.StatusInternalServerError)
 			infoStatus.Store(http.StatusInternalServerError)
 		}
@@ -259,6 +244,35 @@ func TestSyncDeviceUploadErrorAndConnectionLost(t *testing.T) {
 	}
 	if !strings.Contains(summary, "connection to device lost") {
 		t.Fatalf("summary = %q", summary)
+	}
+}
+
+func TestSyncDevicePreservesRemoteFilesWhenUploadFails(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	local := t.TempDir()
+	if err := os.WriteFile(filepath.Join(local, "new.txt"), []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := keyring.SetSyncMapping("LegacyPhone", "Music", local); err != nil {
+		t.Fatal(err)
+	}
+	var deletions atomic.Int32
+	ip, port := syncTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			_, _ = w.Write([]byte(`{"name":"LegacyPhone","folders":[{"name":"Music","is_sync":true}]}`))
+		case "PROPFIND":
+			writeRemoteTree(w, "Music", map[string]string{"Music/old.txt": "old"}, map[string]bool{"Music": true})
+		case http.MethodDelete:
+			deletions.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	})
+	stats, summary, err := NewSyncEngine(nil).SyncDevice("LegacyPhone", ip, port, "token")
+	if err != nil || stats.ErrorCount == 0 || !strings.Contains(summary, "deletions aborted") || deletions.Load() != 0 {
+		t.Fatalf("stats=%+v summary=%q error=%v deletes=%d", stats, summary, err, deletions.Load())
 	}
 }
 
@@ -292,10 +306,8 @@ func TestSyncDeviceDeleteError(t *testing.T) {
 			http.NotFound(w, r)
 		case "PROPFIND":
 			writeRemoteTree(w, "Music", remoteFiles, map[string]bool{"Music": true})
-		case http.MethodPut:
-			w.WriteHeader(http.StatusCreated)
-		case "MOVE":
-			w.WriteHeader(http.StatusCreated)
+		case http.MethodPost:
+			w.WriteHeader(http.StatusNoContent)
 		case http.MethodDelete:
 			w.WriteHeader(http.StatusInternalServerError)
 		}
@@ -394,10 +406,8 @@ func TestSyncDeviceMassDeletionSafetyRule(t *testing.T) {
 			http.NotFound(w, r)
 		case "PROPFIND":
 			writeRemoteTree(w, "Backup", remoteFiles, map[string]bool{"Backup": true})
-		case http.MethodPut:
-			w.WriteHeader(http.StatusCreated)
-		case "MOVE":
-			w.WriteHeader(http.StatusCreated)
+		case http.MethodPost:
+			w.WriteHeader(http.StatusNoContent)
 		case http.MethodDelete:
 			t.Fatal("DELETE must not be called when the mass-deletion guard aborts")
 		}
@@ -448,8 +458,8 @@ func TestSyncDeviceMassDeletionCountsDirectories(t *testing.T) {
 			http.NotFound(w, r)
 		case "PROPFIND":
 			writeRemoteTree(w, "Backup", nil, remoteDirs)
-		case "PUT", "MOVE":
-			w.WriteHeader(http.StatusCreated)
+		case http.MethodPost:
+			w.WriteHeader(http.StatusNoContent)
 		case "DELETE":
 			t.Fatal("DELETE must not be called when the directory mass-deletion guard aborts")
 		}
@@ -500,8 +510,8 @@ func TestSyncDeviceMassDeletionExactlyHalfAllowed(t *testing.T) {
 			http.NotFound(w, r)
 		case "PROPFIND":
 			writeRemoteTree(w, "Backup", remoteFiles, map[string]bool{"Backup": true})
-		case "PUT", "MOVE":
-			w.WriteHeader(http.StatusCreated)
+		case http.MethodPost:
+			w.WriteHeader(http.StatusNoContent)
 		case "DELETE":
 			deletes = append(deletes, r.URL.Path)
 			w.WriteHeader(http.StatusNoContent)

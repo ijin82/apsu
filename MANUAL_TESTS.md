@@ -1,14 +1,16 @@
 # Manual Testing Checklist — Apsu (Android Phone Sync Utility)
 
 > Use this checklist for behavior that cannot be fully covered by headless automated
-> tests. Automated tests are required wherever possible; add items here only for
-> behavior that depends on a real Android device, GNOME Shell session, desktop
-> services, or interactive UI.
+> tests. The follow-up review sections also list completed automated counterparts
+> explicitly so they can be distinguished from checks that still require a device,
+> GNOME Shell session, desktop services, or interactive UI.
 
 ## How to Use
 
-- Mark an item `- [x]` only after you have verified it on the relevant real
+- Mark a manual item `- [x]` only after you have verified it on the relevant real
   environment (physical device, GNOME session, systemd user session).
+- Mark an item labeled **Automated** `- [x]` only after its named test passes.
+  This does not mark the corresponding real-environment check as complete.
 - Record the environment when it matters (Android version/device, GNOME Shell
   version, distro).
 - When a feature/fix adds manual-only behavior, add a checklist item in the same
@@ -534,6 +536,21 @@ upgrade behavior.
   Android, and quality jobs pass on a clean checkout.
 - [ ] In a separate branch, intentionally break a test and verify CI fails.
 - [ ] Confirm CI uploads no APK artifacts and has no access to signing secrets.
+
+---
+
+## Follow-Up Review — Iteration 28: Atomic Sync Upload
+
+- [x] **Automated:** `TestSyncUploadPreservesDestinationUntilComplete` verifies
+  complete and zero-byte uploads, preservation after a short request, and
+  refusal to overwrite a directory or a non-sync share.
+- [x] **Automated:** `TestUploadFileAtomicSecure` and
+  `TestSyncDevicePreservesRemoteFilesWhenUploadFails` verify one upload request,
+  no unsafe fallback, and no deletes when the old server rejects the upload.
+- [ ] With the matching desktop and Android builds, sync a test file, then
+  replace it on the desktop with a large file and interrupt Wi-Fi before upload
+  finishes. The phone still has the complete old file. Reconnect and sync again;
+  the phone now has the complete new file.
 
 ---
 

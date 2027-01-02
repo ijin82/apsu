@@ -182,6 +182,16 @@ Coordination notes:
 - [x] **Iteration 25** — GNOME lifecycle and cleanup (manual verification pending).
 - [x] **Iteration 26** — Contracts, localization, and structured UI (manual verification pending).
 - [ ] **Iteration 27** — Repository hygiene and verification closure (remote CI and manual pass open).
+- [x] **Iteration 28** — Make sync file replacement atomic on the receiving server (device verification pending).
+- [ ] **Iteration 29** — Plan mass deletions and file/directory conflicts before writes.
+- [ ] **Iteration 30** — Stop treating user filenames as disposable upload artifacts.
+- [ ] **Iteration 31** — Reject ambiguous shared-folder names before routing sync.
+- [ ] **Iteration 32** — Report incomplete sync consistently across clients.
+- [ ] **Iteration 33** — Preserve Android configuration edits when revoking devices.
+- [ ] **Iteration 34** — Clean up Android foreground state on server startup failure.
+- [ ] **Iteration 35** — Bind GNOME sync-history translations to the extension.
+- [ ] **Iteration 36** — Show GNOME mapping-save success only after confirmation.
+- [ ] **Iteration 37** — Reconcile GNOME sync state on rejected or completed requests.
 
 ---
 
@@ -1336,6 +1346,37 @@ start/update/finish requests.
 
 ---
 
+## Follow-Up Review Remediation (Iterations 28–37)
+
+This follow-up covers the findings from the subsequent code review. Iterations
+28–31 address data-loss risks and take precedence over UI/reporting issues. Each
+row is a separate implementation and commit, with regression tests where
+possible. A completed implementation is not a claim of device or GNOME testing.
+
+| Iteration | Finding | Acceptance criteria |
+|---|---|---|
+| 28 | WebDAV overwrite deletes the current destination before renaming the staged file. | Publish a fully received regular file with a single server-side replacement, without pre-deleting the destination. Test successful replacement and original-file preservation on rejected or interrupted replacement. Do not silently fall back to unsafe overwrite. |
+| 29 | Newly created directories dilute the deletion threshold, and file/directory type conflicts can remove an existing subtree before the guard runs. | Build the plan from the original trees, check it before writes, and handle or reject type conflicts without deleting the existing target unexpectedly. Test both scenarios. |
+| 30 | Cleanup deletes any `.apsu-tmp-*` file by name before safety checks. | Never recognize staging ownership from a basename alone. Test a prefix-matching user file when the source is empty and when the source contains the same file. |
+| 31 | Duplicate names, including differences in case, can route sync to another share; slash-containing names are not addressable as one share. | Reject invalid and duplicate names at configuration time and fail closed on already ambiguous configurations. Test Android validation and WebDAV routing. |
+| 32 | A folder-level error or deletion guard can be reported as success in CLI, D-Bus and desktop history. | Preserve per-folder statistics and carry an incomplete outcome consistently across CLI exit status, D-Bus completion, desktop history, and phone reporting. Test a scan failure or safety refusal. |
+| 33 | Revoking a paired device after stopping can overwrite newer Android folder or device-name edits with stale Go state. | Use the latest configuration for revocation, preserving unrelated fields, and surface failure. Test the stale-snapshot sequence. |
+| 34 | A failed Android start can leave foreground notification and locks active. Discovery failure is conflated with listener startup failure. | On listener failure remove the foreground state and release resources; distinguish a running listener with degraded discovery. Cover the lifecycle decision in automated tests and verify notification/locks on device. |
+| 35 | A nonempty GNOME history calls a translation method without its receiver and fails to render entries. | Use a bound translation callback and test status/event rendering with receiver-dependent translation. Verify a nonempty localized dialog in GNOME. |
+| 36 | GNOME sync settings close and announce success without inspecting the D-Bus result. | Keep the dialog and edits on rejection, and close only after an acknowledged save. Test reply handling and verify the interactive dialog in GNOME. |
+| 37 | GNOME ignores `false` sync replies and can retain stale busy state after completion. | Clear failed pending requests and reconcile accepted requests against authoritative daemon state; test application rejection and completion/status ordering. |
+
+### Iteration 28 — Implemented
+
+The authenticated `POST /api/sync/upload/{share}/{path}` stages the request in
+the receiving directory and replaces only regular files after reading the full
+body. The desktop never falls back to WebDAV overwrite and skips deletions after
+a failed write phase. Go vet and race tests passed, the native ARM64 library and
+debug APK were built, and the local CLI and user daemon were updated. Live phone
+verification remains open in `MANUAL_TESTS.md`.
+
+---
+
 ## Review Iteration Completion Rules
 
 - Complete one review iteration at a time, in the assigned order unless a decision
@@ -1348,6 +1389,8 @@ start/update/finish requests.
   exact manual steps before committing code and documentation.
 - Update the checkboxes in this section and the iteration overview as work lands;
   tick manual items only after the user confirms real-device/session verification.
+  Record checks satisfied by automated tests separately and mark those complete
+  only after the named test has passed.
 - Do not bump any version while working through this backlog unless the user
   explicitly asks.
 

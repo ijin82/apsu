@@ -669,6 +669,11 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 	}
 
 	// 5. Safety checks before remote deletion:
+	// Do not remove the previous tree when the receiving server did not accept
+	// the replacements (for example, when it lacks the atomic upload endpoint).
+	if stats.ErrorCount > 0 {
+		return stats, fmt.Errorf("deletions aborted because not all changes could be uploaded")
+	}
 	// Prevent accidental wiping of remote files if local folder is empty or mass deletion occurs
 	filesToDelete := 0
 	for rel := range remoteFiles {

@@ -149,6 +149,9 @@ func (s *Server) Start() error {
 	mux.HandleFunc("/api/info", s.handleInfo)
 	mux.HandleFunc("/api/auth/verify", s.handleAuthVerify)
 	mux.HandleFunc("/api/heartbeat", s.handleHeartbeat)
+	mux.HandleFunc("/api/sync/upload/", func(w http.ResponseWriter, r *http.Request) {
+		s.handleSyncUpload(vfs, davHandler.LockSystem, w, r)
+	})
 	mux.HandleFunc("/api/sync/session/start", s.handleSyncSessionStart)
 	mux.HandleFunc("/api/sync/session/update", func(w http.ResponseWriter, r *http.Request) {
 		s.handleSyncSessionUpdate(w, r, false)
