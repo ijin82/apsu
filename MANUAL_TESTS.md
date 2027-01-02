@@ -45,6 +45,12 @@
   Quick Settings tile did not stop `apsu.service`, so the daemon-toggle item stays
   unchecked pending a manual retest. The phone was locked with a pattern, so
   online/pairing/mount/sync GNOME checks remain open.
+- 2027-01-02 — GNOME Shell 48.5 with the TECNO LH6n online: the top-bar menu
+  showed the device with `Mounted`/`Ready` states and the expected actions, and a
+  direct `org.apsu.Daemon.Unmount` call unmounted the GVfs mount successfully.
+  Synthetic menu-item clicks closed the panel without activating the action, so
+  menu-driven Mount/Unmount and the Quick Settings daemon toggle remain unchecked
+  pending manual verification.
 
 ---
 
@@ -242,7 +248,7 @@ Test on each GNOME Shell version available (target range 45–48).
 - [ ] Top-bar indicator appears and reflects offline/discovered/mounted/syncing
   states.
 - [ ] Quick Settings tile shows the same status and can start/stop the daemon.
-- [ ] Device submenu lists discovered devices and updates when a phone joins/leaves
+- [x] Device submenu lists discovered devices and updates when a phone joins/leaves
   the network.
 - [ ] **Pair Phone…** dialog opens, accepts a 6-digit PIN, shows success, and
   displays errors for wrong/expired PINs.
@@ -266,7 +272,7 @@ Test on each GNOME Shell version available (target range 45–48).
   syncing devices.
 - [ ] Pair Phone dialog still accepts a valid 6-digit PIN and shows the server name;
   a wrong PIN shows the daemon error.
-- [ ] Device submenu entries (Open in Files, Mount, Unmount, Pair/Re-pair, Sync Now,
+- [x] Device submenu entries (Open in Files, Mount, Unmount, Pair/Re-pair, Sync Now,
   Sync Settings) still appear in the correct states.
 - [ ] Sync Settings lists folders, rejects `/`, `/home`, and the home directory with
   the error notification, and saves valid mappings through the daemon.
