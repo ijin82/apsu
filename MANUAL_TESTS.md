@@ -587,6 +587,16 @@ upgrade behavior.
   nonzero; both histories show a warning. Repeat from GNOME and confirm it
   does not appear as a successful sync.
 
+## Follow-Up Review — Iteration 33: Revocation and Configuration
+
+- [x] **Automated:** `TestRevokeDevicePreservesConfigurationEditedAfterLoad`
+  verifies that stale native state cannot overwrite the name, port or shares.
+  `ApsuStateLoaderTest.revokeUsesOnlyTheCurrentConfigurationOwner` verifies
+  stopped-state revocation and a running-state failure without a second write.
+- [ ] Pair a test PC, stop the server, change the device name and the folder
+  list, then revoke the PC before restarting the server. The new name and
+  folder list survive reopening the app, and the PC must pair again.
+
 ---
 
 ## Manual-Only Coverage Matrix (Keep Updated)

@@ -138,18 +138,23 @@ class ApsuStateLoader(
     }
 
     suspend fun revokeDevice(token: String): ApsuConfigSnapshot? = withContext(ioDispatcher) {
-        native.revokeDevice(token)
-        configStore.revokeDevice(token)
+        synchronized(configStore) {
+            if (native.isServerRunning()) {
+                if (native.revokeDevice(token)) configStore.read() else null
+            } else {
+                configStore.revokeDevice(token)
+            }
+        }
     }
 
     suspend fun saveFolders(
         folders: List<SharedFolder>,
         serverName: String
     ): ApsuConfigSnapshot? = withContext(ioDispatcher) {
-        configStore.saveFolders(folders, serverName)
+        synchronized(configStore) { configStore.saveFolders(folders, serverName) }
     }
 
     suspend fun saveDeviceName(name: String): ApsuConfigSnapshot? = withContext(ioDispatcher) {
-        configStore.saveDeviceName(name)
+        synchronized(configStore) { configStore.saveDeviceName(name) }
     }
 }

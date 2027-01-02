@@ -328,9 +328,28 @@ func (m *Manager) RevokeDevice(tokenOrHash string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// Android can edit the configuration while the native engine is stopped.
+	// Use the current file even when the filesystem reports the same mtime.
+	previous := m.config
+	cfg, _, err := loadConfigFile(m.configPath)
+	if err != nil {
+		return fmt.Errorf("load current configuration before revoking device: %w", err)
+	}
+	normalizeConfig(&cfg)
+	for key, device := range cfg.TrustedDevices {
+		if cached, ok := previous.TrustedDevices[key]; ok && cached.LastUsed.After(device.LastUsed) {
+			device.LastUsed = cached.LastUsed
+			cfg.TrustedDevices[key] = device
+		}
+	}
+	m.config = cfg
 	delete(m.config.TrustedDevices, tokenOrHash)
 	delete(m.config.TrustedDevices, HashToken(tokenOrHash))
-	return m.saveLocked()
+	if err := m.saveLocked(); err != nil {
+		m.config = previous
+		return err
+	}
+	return nil
 }
 
 func (m *Manager) SetServerSettings(name string, port int) error {

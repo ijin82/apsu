@@ -160,19 +160,39 @@ class ApsuStateLoaderTest {
         private val sessionJSON: String? =
             """{"id":"s1","device_name":"Test Phone","status":"completed","created":1}""",
         private val engine: ApsuEngineState = ApsuEngineState(true, "arm64-v8a"),
-        private val onCall: () -> Unit = {}
+        private val onCall: () -> Unit = {},
+        private val running: Boolean = false,
+        private val onRevoke: (String) -> Boolean = { true }
     ) : ApsuNativeApi {
         override fun engineState(): ApsuEngineState = engine.also { onCall() }
         override fun initEngine(configDir: String): Boolean = true.also { onCall() }
         override fun startServer(): Boolean = true.also { onCall() }
         override fun stopServer() = onCall()
-        override fun isServerRunning(): Boolean = false.also { onCall() }
+        override fun isServerRunning(): Boolean = running.also { onCall() }
         override fun getStatusJSON(): String? = statusJSON.also { onCall() }
         override fun getSyncSessionJSON(): String? = sessionJSON.also { onCall() }
         override fun getSyncHistoryJSON(): String? = "[]".also { onCall() }
         override fun clearSyncHistory(): Boolean = true.also { onCall() }
         override fun refreshDiscovery(): Boolean = true.also { onCall() }
         override fun generatePIN(): String? = "123456".also { onCall() }
-        override fun revokeDevice(token: String): Boolean = true.also { onCall() }
+        override fun revokeDevice(token: String): Boolean = onRevoke(token).also { onCall() }
+    }
+
+    @Test
+    fun revokeUsesOnlyTheCurrentConfigurationOwner() {
+        val base = """{"server_name":"Edited Phone","folders":[{"id":"edited","name":"Edited Folder","path":"/storage/emulated/0/Test"}],"trusted_devices":{"device-key":{"device_name":"Old PC"}}}"""
+        val file = File(Files.createTempDirectory("apsu-revoke-test").toFile(), "apsu_config.json")
+        val store = ApsuConfigStore(file, "Default", "Folder", "Unknown", 8484)
+        file.writeText(base)
+        val stopped = ApsuStateLoader(FakeNative(onRevoke = { error("Stopped engine must not write") }), store, { "127.0.0.1" })
+        val result = runBlocking { stopped.revokeDevice("device-key") }
+        assertEquals("Edited Phone", result?.serverName)
+        assertEquals("Edited Folder", result?.folders?.single()?.name)
+        assertTrue(result?.trustedDevices?.isEmpty() == true)
+
+        file.writeText(base)
+        val running = ApsuStateLoader(FakeNative(running = true, onRevoke = { false }), store, { "127.0.0.1" })
+        assertEquals(null, runBlocking { running.revokeDevice("device-key") })
+        assertEquals(base, file.readText())
     }
 }

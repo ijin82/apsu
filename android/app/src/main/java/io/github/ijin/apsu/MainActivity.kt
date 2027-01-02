@@ -352,10 +352,15 @@ fun ApsuMainScreen(
         applyConfig(snapshot.config)
     }
 
-    // Revoke a trusted device on the native side and in the config file.
+    // Revoke through the configuration owner for the current runtime state.
     fun revokeDevice(item: TrustedDeviceItem) {
         coroutineScope.launch {
-            applyConfig(stateLoader.revokeDevice(item.token))
+            val config = stateLoader.revokeDevice(item.token)
+            if (config == null) {
+                Toast.makeText(context, R.string.revoke_device_error, Toast.LENGTH_LONG).show()
+            } else {
+                applyConfig(config)
+            }
         }
     }
 

@@ -18,6 +18,43 @@ func newTestManager(t *testing.T) *Manager {
 	return mgr
 }
 
+func TestRevokeDevicePreservesConfigurationEditedAfterLoad(t *testing.T) {
+	mgr := newTestManager(t)
+	if err := mgr.AddTrustedDevice("revoke", "Old PC"); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.AddTrustedDevice("keep", "Other PC"); err != nil {
+		t.Fatal(err)
+	}
+	other, err := NewManager(mgr.ConfigDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := other.SetServerSettings("New phone name", 9191); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.AddFolder("New share", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(mgr.configPath, mgr.lastLoaded, mgr.lastLoaded); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.RevokeDevice("revoke"); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := NewManager(mgr.ConfigDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := reloaded.GetConfig()
+	if cfg.ServerName != "New phone name" || cfg.Port != 9191 || len(cfg.Folders) != 1 || cfg.Folders[0].Name != "New share" {
+		t.Fatalf("unrelated settings were not preserved: name=%q port=%d folders=%+v", cfg.ServerName, cfg.Port, cfg.Folders)
+	}
+	if len(cfg.TrustedDevices) != 1 || cfg.TrustedDevices[HashToken("keep")].DeviceName != "Other PC" {
+		t.Fatal("expected only the other trusted device to remain")
+	}
+}
+
 func TestNewManagerCreatesDefaultConfig(t *testing.T) {
 	configDir := filepath.Join(t.TempDir(), "config")
 	mgr, err := NewManager(configDir)

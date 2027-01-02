@@ -187,7 +187,7 @@ Coordination notes:
 - [x] **Iteration 30** — Stop treating user filenames as disposable upload artifacts.
 - [x] **Iteration 31** — Reject ambiguous shared-folder names before routing sync (device verification pending).
 - [x] **Iteration 32** — Report incomplete sync consistently across clients (live verification pending).
-- [ ] **Iteration 33** — Preserve Android configuration edits when revoking devices.
+- [x] **Iteration 33** — Preserve Android configuration edits when revoking devices (device verification pending).
 - [ ] **Iteration 34** — Clean up Android foreground state on server startup failure.
 - [ ] **Iteration 35** — Bind GNOME sync-history translations to the extension.
 - [ ] **Iteration 36** — Show GNOME mapping-save success only after confirmation.
@@ -1405,6 +1405,13 @@ the folder fails before any file operation. The CLI reports an incomplete sync
 with a nonzero exit status, the daemon reports unsuccessful completion, and
 both histories record a warning. The unified suite passed and the desktop CLI
 and daemon were updated.
+
+### Iteration 33 — Implemented
+
+Android uses one revocation path for the current runtime state and reports a
+failed write. The native manager reloads the current file inside revocation,
+even when its timestamp is unchanged. Go and Android regression tests passed
+in the unified suite, and the ARM64 library and debug APK were rebuilt.
 
 ---
 

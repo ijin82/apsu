@@ -74,6 +74,7 @@
     <string name="dialog_sync_target_warning">This is a sync target folder. Its contents will be managed by the desktop app. Do not edit or store new files here directly, as they may be overwritten or deleted during synchronization.</string>
     <string name="dialog_root_storage_error">Cannot set the entire root storage as a sync target!</string>
     <string name="dialog_share_name_error">Choose a unique folder name without slashes. A single dot or two dots are not allowed.</string>
+    <string name="revoke_device_error">Could not revoke this device. Please try again.</string>
     <string name="btn_add">Add</string>
     <string name="btn_cancel">Cancel</string>
 
