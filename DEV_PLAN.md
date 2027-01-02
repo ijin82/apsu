@@ -508,6 +508,11 @@ and both sides visibly report loss of connection if it does happen.
   marks itself stopped when `Serve` returns; silent network loss is not surfaced.
 - `onTaskRemoved`/system restarts, network changes, and notification-permission
   denial are not handled explicitly.
+- Device evidence (2027-01-02, TECNO LH6n, Android 14, current release APK with
+  targetSdk 35): with the screen locked, `ApsuService` stayed in the foreground
+  state, the process was not frozen, port 8484 kept listening, and the Wi-Fi lock
+  stayed held. The app's partial wake lock was released at screen-off, and HTTP
+  and mDNS became unreachable within about a minute. The root cause remains open.
 
 **Investigation first (do not skip):**
 
@@ -520,9 +525,9 @@ and both sides visibly report loss of connection if it does happen.
 - [ ] Test with battery optimization on/off, screen off, Wi-Fi vs hotspot, and at
   least one affected OEM/Android version.
 
-These investigation items remain pending because no physical device is connected in
-this environment; the hardening below is implemented without claiming a confirmed
-root cause.
+Initial device evidence was collected on a physical device on 2027-01-02; the
+investigation items above remain open until the root cause is confirmed. The
+hardening below is implemented without claiming a confirmed root cause.
 
 **Changes:**
 

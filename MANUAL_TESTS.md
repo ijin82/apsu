@@ -33,6 +33,11 @@
   device-name persistence, language switch/persistence, and all theme modes.
   Android 14 DocumentsUI blocks selecting the internal-storage root, so the
   app-level root-share/root-sync checks remain unverified.
+- 2027-01-02 — screen-lock background check on the same device: the foreground
+  service and listening port remained alive, but the app's partial wake lock was
+  released at screen-off and HTTP/mDNS became unreachable within about a minute.
+  The extended background-survival item remains unchecked and BUG-2 root-cause
+  investigation is still open.
 
 ---
 
@@ -161,7 +166,7 @@ APK. Run them at least for every produced ABI.
 Run on a Linux desktop with a running `apsu` user service unless a command is
 explicitly expected to work offline.
 
-- [ ] `apsu scan` discovers an active Android server on the LAN and prints the
+- [x] `apsu scan` discovers an active Android server on the LAN and prints the
   expected device details.
 - [ ] `apsu pair` with the correct PIN saves/persists the pairing and device name;
   wrong PIN and expired PIN produce clear errors.
