@@ -103,6 +103,7 @@ const ApsuIface = `
       <arg type="s" direction="in" name="name"/>
       <arg type="s" direction="in" name="ip"/>
       <arg type="i" direction="in" name="port"/>
+      <arg type="b" direction="in" name="allowMassDeletion"/>
       <arg type="b" direction="out" name="success"/>
       <arg type="s" direction="out" name="summaryMsg"/>
       <arg type="s" direction="out" name="errorMsg"/>
@@ -1294,7 +1295,7 @@ export default class ApsuExtension extends Extension {
         if (this._lastDevices) {
             this._updateUIState(this._lastDevices);
         }
-        this._proxy.SyncDeviceRemote(name, ip || '', port || 8484, (result, err) => {
+        this._proxy.SyncDeviceRemote(name, ip || '', port || 8484, false, (result, err) => {
             if (err) {
                 if (this._syncingDevices) {
                     this._syncingDevices.delete(name);

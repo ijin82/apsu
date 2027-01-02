@@ -2,6 +2,8 @@ package dbus
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +19,11 @@ import (
 const (
 	InterfaceName = "org.apsu.Daemon"
 	ObjectPath    = "/org/apsu/Daemon"
+)
+
+var (
+	discoveryScan     = discovery.Scan
+	discoveryScanMDNS = discovery.ScanMDNS
 )
 
 type DeviceStatus struct {
@@ -37,8 +44,6 @@ type DaemonService struct {
 	mu              sync.RWMutex
 	conn            *godbus.Conn
 	mounter         mount.Mounter
-	syncEngine      *apsusync.SyncEngine
-	syncLogger      *apsusync.SyncLogger
 	phoneFound      bool
 	phoneName       string
 	phoneIP         string
@@ -49,22 +54,20 @@ type DaemonService struct {
 	manualUnmounted map[string]bool         // key: IP, remembers manual unmount for the active session
 	offlineFailures map[string]int          // key: IP, consecutive offline / ping failures before force-unmount
 	lastSeen        map[string]time.Time    // key: IP, last successful contact
+	nextProbe       map[string]time.Time    // key: IP, earliest next probe after consecutive failures
 	stopChan        chan struct{}
 }
 
 func NewDaemonService(conn *godbus.Conn) *DaemonService {
-	logger, _ := apsusync.NewSyncLogger("")
-	engine := apsusync.NewSyncEngineWithProgress(logger)
 	return &DaemonService{
 		conn:            conn,
 		mounter:         mount.GetMounter(),
-		syncEngine:      engine,
-		syncLogger:      logger,
 		devices:         make(map[string]DeviceStatus),
 		syncingDevices:  make(map[string]bool),
 		manualUnmounted: make(map[string]bool),
 		offlineFailures: make(map[string]int),
 		lastSeen:        make(map[string]time.Time),
+		nextProbe:       make(map[string]time.Time),
 		stopChan:        make(chan struct{}),
 	}
 }
@@ -88,23 +91,27 @@ func (d *DaemonService) GetDevicesJSON() (string, *godbus.Error) {
 
 	bytes, err := json.Marshal(list)
 	if err != nil {
-		return "[]", nil
+		return "", godbus.NewError("org.apsu.Error.Marshal", []interface{}{err.Error()})
 	}
 	return string(bytes), nil
 }
 
 func (d *DaemonService) Pair(pin string, ip string, port int) (bool, string, string, *godbus.Error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
+	d.mu.RLock()
 	targetIP := ip
 	targetPort := port
+	phoneIP := d.phoneIP
+	phonePort := d.phonePort
+	d.mu.RUnlock()
 	if targetIP == "" {
-		if d.phoneIP != "" {
-			targetIP = d.phoneIP
-			targetPort = d.phonePort
+		if phoneIP != "" {
+			targetIP = phoneIP
+			targetPort = phonePort
 		} else {
-			cfg, _ := keyring.LoadConfig()
+			cfg, cfgErr := keyring.LoadConfig()
+			if cfgErr != nil && !os.IsNotExist(cfgErr) {
+				fmt.Printf("Failed to load client config: %v\n", cfgErr)
+			}
 			if cfg.LastServerIP != "" && client.Ping(cfg.LastServerIP, cfg.LastServerPort) {
 				targetIP = cfg.LastServerIP
 				targetPort = cfg.LastServerPort
@@ -121,7 +128,7 @@ func (d *DaemonService) Pair(pin string, ip string, port int) (bool, string, str
 		return false, "", "No phone found on Wi-Fi. Make sure Apsu is running.", nil
 	}
 	if targetPort <= 0 {
-		targetPort = 8484
+		targetPort = client.DefaultPort
 	}
 
 	token, serverName, tlsPort, certFP, err := client.PairSecure(targetIP, targetPort, pin, "")
@@ -133,11 +140,11 @@ func (d *DaemonService) Pair(pin string, ip string, port int) (bool, string, str
 		return false, "", err.Error(), nil
 	}
 
+	d.mu.Lock()
 	d.phoneFound = true
 	d.phoneName = serverName
 	d.phoneIP = targetIP
 	d.phonePort = targetPort
-
 	d.devices[targetIP] = DeviceStatus{
 		Name:      serverName,
 		IP:        targetIP,
@@ -146,7 +153,7 @@ func (d *DaemonService) Pair(pin string, ip string, port int) (bool, string, str
 		IsMounted: false,
 		IsPaired:  true,
 	}
-
+	d.mu.Unlock()
 	d.emitStatusChanged()
 	warning := ""
 	if tlsPort == 0 || certFP == "" {
@@ -166,9 +173,7 @@ func (d *DaemonService) Mount() (bool, string, *godbus.Error) {
 }
 
 func (d *DaemonService) MountDevice(name string, ip string, port int) (bool, string, *godbus.Error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
+	d.mu.RLock()
 	targetIP := ip
 	targetPort := port
 	targetName := name
@@ -189,32 +194,31 @@ func (d *DaemonService) MountDevice(name string, ip string, port int) (bool, str
 		targetPort = d.phonePort
 		targetName = d.phoneName
 	}
+	d.mu.RUnlock()
 
 	if targetIP == "" {
 		return false, "Device not found on local network", nil
 	}
 	if targetPort <= 0 {
-		targetPort = 8484
+		targetPort = client.DefaultPort
 	}
 	stored, _ := keyring.LookupDevice(targetName, targetIP)
 	tlsPort, certFP := stored.TLSPort, stored.CertFingerprint
 
-	// Try device-specific token first, fallback to default
 	deviceKey := keyring.NormalizeServerKey(targetName)
 	token, err := keyring.GetToken(deviceKey)
-	if err != nil || token == "" {
-		token, err = keyring.GetToken("")
-	}
 	if err != nil || token == "" {
 		return false, "Device not paired yet. Please pair first.", nil
 	}
 
 	if !client.VerifyTokenSecure(targetIP, targetPort, tlsPort, certFP, token) {
 		if client.Ping(targetIP, targetPort) {
+			d.mu.Lock()
 			if dev, ok := d.devices[targetIP]; ok {
 				dev.IsPaired = false
 				d.devices[targetIP] = dev
 			}
+			d.mu.Unlock()
 			d.emitStatusChanged()
 			return false, "Device rejected token (app reinstalled or un-paired). Please pair again.", nil
 		}
@@ -223,17 +227,19 @@ func (d *DaemonService) MountDevice(name string, ip string, port int) (bool, str
 
 	if err := d.mounter.Mount(targetIP, targetPort, token); err != nil {
 		if client.Ping(targetIP, targetPort) && !client.VerifyTokenSecure(targetIP, targetPort, tlsPort, certFP, token) {
+			d.mu.Lock()
 			if dev, ok := d.devices[targetIP]; ok {
 				dev.IsPaired = false
 				d.devices[targetIP] = dev
 			}
+			d.mu.Unlock()
 			d.emitStatusChanged()
 		}
 		return false, err.Error(), nil
 	}
 
+	d.mu.Lock()
 	delete(d.manualUnmounted, targetIP)
-
 	if dev, ok := d.devices[targetIP]; ok {
 		dev.IsMounted = true
 		d.devices[targetIP] = dev
@@ -241,6 +247,7 @@ func (d *DaemonService) MountDevice(name string, ip string, port int) (bool, str
 	if targetIP == d.phoneIP {
 		d.isMounted = true
 	}
+	d.mu.Unlock()
 
 	d.emitStatusChanged()
 	return true, "Mounted successfully", nil
@@ -256,9 +263,7 @@ func (d *DaemonService) Unmount() (bool, string, *godbus.Error) {
 }
 
 func (d *DaemonService) UnmountDevice(name string, ip string, port int) (bool, string, *godbus.Error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
+	d.mu.RLock()
 	targetIP := ip
 	targetPort := port
 
@@ -276,12 +281,13 @@ func (d *DaemonService) UnmountDevice(name string, ip string, port int) (bool, s
 		targetIP = d.phoneIP
 		targetPort = d.phonePort
 	}
+	d.mu.RUnlock()
 
 	if targetIP == "" {
 		return false, "No device specified to unmount", nil
 	}
 	if targetPort <= 0 {
-		targetPort = 8484
+		targetPort = client.DefaultPort
 	}
 
 	if err := d.mounter.Unmount(targetIP, targetPort); err != nil {
@@ -289,6 +295,7 @@ func (d *DaemonService) UnmountDevice(name string, ip string, port int) (bool, s
 	}
 
 	// Mark as manually unmounted so auto-mount won't re-mount it during this session
+	d.mu.Lock()
 	d.manualUnmounted[targetIP] = true
 
 	if dev, ok := d.devices[targetIP]; ok {
@@ -298,6 +305,7 @@ func (d *DaemonService) UnmountDevice(name string, ip string, port int) (bool, s
 	if targetIP == d.phoneIP {
 		d.isMounted = false
 	}
+	d.mu.Unlock()
 
 	d.emitStatusChanged()
 	return true, "Unmounted successfully", nil
@@ -314,8 +322,6 @@ func (d *DaemonService) OpenInNautilus() (bool, *godbus.Error) {
 
 func (d *DaemonService) OpenDeviceInFileManager(name string, ip string, port int) (bool, *godbus.Error) {
 	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	targetIP := ip
 	targetPort := port
 
@@ -333,12 +339,13 @@ func (d *DaemonService) OpenDeviceInFileManager(name string, ip string, port int
 		targetIP = d.phoneIP
 		targetPort = d.phonePort
 	}
+	d.mu.RUnlock()
 
 	if targetIP == "" {
 		return false, godbus.NewError("org.apsu.Error.NoPhone", []interface{}{"No phone known"})
 	}
 	if targetPort <= 0 {
-		targetPort = 8484
+		targetPort = client.DefaultPort
 	}
 
 	err := d.mounter.OpenInFileManager(targetIP, targetPort)
@@ -378,7 +385,7 @@ func (d *DaemonService) GetSyncFolders(deviceName, ip string, port int) (string,
 		return "[]", nil
 	}
 	if targetPort <= 0 {
-		targetPort = 8484
+		targetPort = client.DefaultPort
 	}
 
 	stored, _ := keyring.LookupDevice(targetName, targetIP)
@@ -418,15 +425,15 @@ func (d *DaemonService) GetSyncHistory(limit int) (string, *godbus.Error) {
 	}
 	logPath, err := apsusync.GetLogPath()
 	if err != nil {
-		return "[]", nil
+		return "", godbus.NewError("org.apsu.Error.HistoryPath", []interface{}{err.Error()})
 	}
 	sessions, err := apsusync.ReadHistory(logPath, limit)
 	if err != nil {
-		return "[]", nil
+		return "", godbus.NewError("org.apsu.Error.HistoryRead", []interface{}{err.Error()})
 	}
 	data, err := json.Marshal(sessions)
 	if err != nil {
-		return "[]", nil
+		return "", godbus.NewError("org.apsu.Error.Marshal", []interface{}{err.Error()})
 	}
 	return string(data), nil
 }
@@ -476,7 +483,7 @@ func (d *DaemonService) SetSyncFolderMappings(deviceName, jsonMappings string) (
 	return true, nil
 }
 
-func (d *DaemonService) SyncDevice(deviceName, ip string, port int) (bool, string, string, *godbus.Error) {
+func (d *DaemonService) SyncDevice(deviceName, ip string, port int, allowMassDeletion bool) (bool, string, string, *godbus.Error) {
 	d.mu.Lock()
 	targetIP := ip
 	targetPort := port
@@ -501,7 +508,7 @@ func (d *DaemonService) SyncDevice(deviceName, ip string, port int) (bool, strin
 		return false, "", "No device found to sync", nil
 	}
 	if targetPort <= 0 {
-		targetPort = 8484
+		targetPort = client.DefaultPort
 	}
 
 	// Prevent duplicate concurrent sync runs for the same device
@@ -520,9 +527,6 @@ func (d *DaemonService) SyncDevice(deviceName, ip string, port int) (bool, strin
 	deviceKey := keyring.NormalizeServerKey(targetName)
 	token, err := keyring.GetToken(deviceKey)
 	if err != nil || token == "" {
-		token, _ = keyring.GetToken("")
-	}
-	if token == "" {
 		d.mu.Lock()
 		delete(d.syncingDevices, targetName)
 		if dev, ok := d.devices[targetIP]; ok {
@@ -549,7 +553,14 @@ func (d *DaemonService) SyncDevice(deviceName, ip string, port int) (bool, strin
 			d.emitStatusChanged()
 		}()
 
-		stats, summary, err := d.syncEngine.SyncDevice(targetName, targetIP, targetPort, token)
+		logger, loggerErr := apsusync.NewSyncLogger("")
+		if loggerErr != nil {
+			d.emitSyncCompleted(targetName, false, loggerErr.Error())
+			return
+		}
+		engine := apsusync.NewSyncEngineWithProgress(logger)
+		engine.AllowMassDeletion = allowMassDeletion
+		stats, summary, err := engine.SyncDevice(targetName, targetIP, targetPort, token)
 		if err != nil {
 			d.emitSyncCompleted(targetName, false, err.Error())
 			return
@@ -584,23 +595,38 @@ func (d *DaemonService) StartMonitor() {
 	go func() {
 		ticker := time.NewTicker(3 * time.Second)
 		defer ticker.Stop()
+		var lastSubnetScan time.Time
 
 		for {
 			select {
 			case <-d.stopChan:
 				return
 			case <-ticker.C:
-				d.checkStatus()
+				includeSubnets := time.Since(lastSubnetScan) >= 30*time.Second
+				if includeSubnets {
+					lastSubnetScan = time.Now()
+				}
+				d.checkStatus(includeSubnets)
 			}
 		}
 	}()
 }
 
-func (d *DaemonService) checkStatus() {
-	cfg, _ := keyring.LoadConfig()
+func (d *DaemonService) checkStatus(includeSubnets bool) {
+	cfg, cfgErr := keyring.LoadConfig()
+	if cfgErr != nil && !os.IsNotExist(cfgErr) {
+		fmt.Printf("Failed to load client config: %v\n", cfgErr)
+		return
+	}
 
 	// Discover devices via mDNS
-	discovered, err := discovery.Scan(1500 * time.Millisecond)
+	var discovered []discovery.DiscoveredDevice
+	var err error
+	if includeSubnets {
+		discovered, err = discoveryScan(1500 * time.Millisecond)
+	} else {
+		discovered, err = discoveryScanMDNS(1500 * time.Millisecond)
+	}
 	if err != nil {
 		discovered = nil
 	}
@@ -609,7 +635,10 @@ func (d *DaemonService) checkStatus() {
 
 	// Add discovered devices
 	for _, disc := range discovered {
-		isMounted, _ := d.mounter.IsMounted(disc.IP, disc.Port)
+		isMounted, mountErr := d.mounter.IsMounted(disc.IP, disc.Port)
+		if mountErr != nil {
+			fmt.Printf("Failed to inspect mount state for %s: %v\n", disc.IP, mountErr)
+		}
 		discoveredTLS, _ := keyring.LookupDevice(disc.Name, disc.IP)
 		name := disc.Name
 		if actualName := client.FetchServerNameSecure(disc.IP, disc.Port, discoveredTLS.TLSPort, discoveredTLS.CertFingerprint); actualName != "" {
@@ -651,7 +680,13 @@ func (d *DaemonService) checkStatus() {
 			if d.verifyAndTouch(disc.IP, disc.Port, tlsPort, certFP, token) {
 				isPaired = true
 				// Requirement 2: Token matched! Sync device name in config if changed
-				_ = keyring.UpdatePairedDeviceSecure(name, disc.IP, disc.Port, tlsPort, certFP, token)
+				if existing, ok := cfg.PairedDevices[name]; !ok ||
+					existing.IP != disc.IP || existing.Port != disc.Port ||
+					existing.TLSPort != tlsPort || existing.CertFingerprint != certFP {
+					if updateErr := keyring.UpdatePairedDeviceSecure(name, disc.IP, disc.Port, tlsPort, certFP, token); updateErr != nil {
+						fmt.Printf("Failed to update device %s: %v\n", name, updateErr)
+					}
+				}
 			}
 		}
 		if isMounted {
@@ -692,10 +727,22 @@ func (d *DaemonService) checkStatus() {
 	}
 
 	// Add known paired devices from config if not yet in newDevices
+	probedThisTick := make(map[string]bool)
 	for _, p := range cfg.PairedDevices {
 		if _, exists := newDevices[p.IP]; !exists {
-			online := client.Ping(p.IP, p.Port)
-			isMounted, _ := d.mounter.IsMounted(p.IP, p.Port)
+			now := time.Now()
+			d.mu.RLock()
+			next, hasNext := d.nextProbe[p.IP]
+			d.mu.RUnlock()
+			online := false
+			if !hasNext || !now.Before(next) {
+				probedThisTick[p.IP] = true
+				online = client.Ping(p.IP, p.Port)
+			}
+			isMounted, mountErr := d.mounter.IsMounted(p.IP, p.Port)
+			if mountErr != nil {
+				fmt.Printf("Failed to inspect mount state for %s: %v\n", p.IP, mountErr)
+			}
 			name := p.Name
 			if online {
 				if actualName := client.FetchServerNameSecure(p.IP, p.Port, p.TLSPort, p.CertFingerprint); actualName != "" {
@@ -716,7 +763,11 @@ func (d *DaemonService) checkStatus() {
 			if online && token != "" {
 				if d.verifyAndTouch(p.IP, p.Port, tlsPort, certFP, token) {
 					// Requirement 2: Token matched! Sync device name in config if changed
-					_ = keyring.UpdatePairedDeviceSecure(name, p.IP, p.Port, tlsPort, certFP, token)
+					if name != p.Name {
+						if updateErr := keyring.UpdatePairedDeviceSecure(name, p.IP, p.Port, tlsPort, certFP, token); updateErr != nil {
+							fmt.Printf("Failed to update device %s: %v\n", name, updateErr)
+						}
+					}
 				} else {
 					isPaired = false
 				}
@@ -759,7 +810,14 @@ func (d *DaemonService) checkStatus() {
 		}
 	}
 
-	// Auto-mount paired devices that come online; auto-unmount devices that went offline
+	// Refresh connection metadata under lock, then perform network/subprocess
+	// operations outside the lock so status polling stays responsive.
+	type mountCandidate struct {
+		ip  string
+		dev DeviceStatus
+	}
+	var autoMount []mountCandidate
+	var offlineUnmount []DeviceStatus
 	d.mu.Lock()
 	now := time.Now()
 	if d.lastSeen == nil {
@@ -767,6 +825,8 @@ func (d *DaemonService) checkStatus() {
 	}
 	for ip, dev := range newDevices {
 		if dev.IsOnline {
+			d.offlineFailures[ip] = 0
+			delete(d.nextProbe, ip)
 			d.lastSeen[ip] = now
 		}
 		last := d.lastSeen[ip]
@@ -778,48 +838,51 @@ func (d *DaemonService) checkStatus() {
 	}
 	for ip, dev := range newDevices {
 		if dev.IsOnline {
-			d.offlineFailures[ip] = 0
-
-			// If device was mounted and is still mounted, clear manualUnmounted
 			if dev.IsMounted {
 				delete(d.manualUnmounted, ip)
 			} else if dev.IsPaired && !d.manualUnmounted[ip] {
-				// Device is online, paired, not mounted, and not manually unmounted in this session -> Auto-mount
-				deviceKey := keyring.NormalizeServerKey(dev.Name)
-				token, _ := keyring.GetToken(deviceKey)
-				if token == "" {
-					token, _ = keyring.GetToken("")
-				}
-				if token != "" {
-					if err := d.mounter.Mount(dev.IP, dev.Port, token); err == nil {
-						dev.IsMounted = true
-						newDevices[ip] = dev
-						delete(d.manualUnmounted, ip)
-					}
-				}
+				autoMount = append(autoMount, mountCandidate{ip: ip, dev: dev})
 			}
 		} else {
-			// Device went offline -> Clean up manualUnmounted flag so next time it joins, it auto-mounts freshly
 			delete(d.manualUnmounted, ip)
-
-			if dev.IsMounted {
-				// Require 3 consecutive ping failures (~10 seconds) before force-unmounting
-				// to avoid dropping mount during heavy file transfer or brief Wi-Fi latency spikes
+			if probedThisTick[ip] {
 				d.offlineFailures[ip]++
+				d.nextProbe[ip] = now.Add(probeBackoff(d.offlineFailures[ip]))
+			}
+			if dev.IsMounted {
 				if d.offlineFailures[ip] >= 3 {
-					if !client.Ping(dev.IP, dev.Port) {
-						_ = d.mounter.Unmount(dev.IP, dev.Port)
-						dev.IsMounted = false
-						newDevices[ip] = dev
-						d.offlineFailures[ip] = 0
-					} else {
-						d.offlineFailures[ip] = 0
-					}
+					offlineUnmount = append(offlineUnmount, dev)
 				}
 			}
 		}
 	}
 	d.mu.Unlock()
+
+	for _, candidate := range autoMount {
+		deviceKey := keyring.NormalizeServerKey(candidate.dev.Name)
+		token, _ := keyring.GetToken(deviceKey)
+		if token == "" {
+			continue
+		}
+		if err := d.mounter.Mount(candidate.dev.IP, candidate.dev.Port, token); err == nil {
+			candidate.dev.IsMounted = true
+			newDevices[candidate.ip] = candidate.dev
+			d.mu.Lock()
+			delete(d.manualUnmounted, candidate.ip)
+			d.mu.Unlock()
+		}
+	}
+	for _, dev := range offlineUnmount {
+		if !client.Ping(dev.IP, dev.Port) {
+			_ = d.mounter.Unmount(dev.IP, dev.Port)
+			dev.IsMounted = false
+			newDevices[dev.IP] = dev
+		}
+		d.mu.Lock()
+		d.offlineFailures[dev.IP] = 0
+		delete(d.nextProbe, dev.IP)
+		d.mu.Unlock()
+	}
 
 	// Determine primary phone for backwards compatibility
 	var primaryFound bool
@@ -872,6 +935,20 @@ func connectionState(online, paired bool, lastSeen time.Time) string {
 	return "unknown"
 }
 
+func probeBackoff(failures int) time.Duration {
+	if failures <= 0 {
+		return 0
+	}
+	delay := 3 * time.Second
+	for i := 1; i < failures && delay < time.Minute; i++ {
+		delay *= 2
+	}
+	if delay > time.Minute {
+		delay = time.Minute
+	}
+	return delay
+}
+
 func (d *DaemonService) markLastSeen(ip string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -906,7 +983,7 @@ func (d *DaemonService) Stop() {
 		if dev.IsMounted {
 			port := dev.Port
 			if port <= 0 {
-				port = 8484
+				port = client.DefaultPort
 			}
 			mountedIPs = append(mountedIPs, struct {
 				ip   string

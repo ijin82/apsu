@@ -62,6 +62,8 @@ func TestSyncEngineReportsProgress(t *testing.T) {
 			case http.MethodPut:
 				_, _ = io.Copy(io.Discard, r.Body)
 				w.WriteHeader(http.StatusCreated)
+			case "MOVE":
+				w.WriteHeader(http.StatusCreated)
 			default:
 				w.WriteHeader(http.StatusMethodNotAllowed)
 			}

@@ -7,12 +7,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"apsu/cli/internal/discovery"
 	"apsu/cli/internal/keyring"
 	"apsu/cli/internal/mount"
 	apsusync "apsu/cli/internal/sync"
@@ -57,18 +58,13 @@ func (f *fakeMounter) OpenInFileManager(ip string, port int) error {
 func newTestDaemon(t *testing.T, mounter mount.Mounter) *DaemonService {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	logger, err := apsusync.NewSyncLogger(filepath.Join(t.TempDir(), "sync.log"))
-	if err != nil {
-		t.Fatalf("NewSyncLogger() failed: %v", err)
-	}
 	return &DaemonService{
 		mounter:         mounter,
-		syncEngine:      apsusync.NewSyncEngine(logger),
-		syncLogger:      logger,
 		devices:         make(map[string]DeviceStatus),
 		syncingDevices:  make(map[string]bool),
 		manualUnmounted: make(map[string]bool),
 		offlineFailures: make(map[string]int),
+		nextProbe:       make(map[string]time.Time),
 		stopChan:        make(chan struct{}),
 	}
 }
@@ -352,7 +348,7 @@ func TestDaemonGetProtectedSyncPaths(t *testing.T) {
 
 func TestDaemonSyncDeviceValidation(t *testing.T) {
 	d := newTestDaemon(t, &fakeMounter{})
-	if ok, _, message, dbusErr := d.SyncDevice("", "", 0); ok || message != "No device found to sync" || dbusErr != nil {
+	if ok, _, message, dbusErr := d.SyncDevice("", "", 0, false); ok || message != "No device found to sync" || dbusErr != nil {
 		t.Fatalf("SyncDevice() with no device = ok=%v message=%q err=%v", ok, message, dbusErr)
 	}
 
@@ -361,7 +357,7 @@ func TestDaemonSyncDeviceValidation(t *testing.T) {
 	d.phoneName = "SyncPhone"
 	d.devices["192.0.2.1"] = DeviceStatus{Name: "SyncPhone", IP: "192.0.2.1", Port: 8484}
 	d.syncingDevices["SyncPhone"] = true
-	if ok, _, message, dbusErr := d.SyncDevice("SyncPhone", "", 0); ok || !strings.Contains(message, "already in progress") || dbusErr != nil {
+	if ok, _, message, dbusErr := d.SyncDevice("SyncPhone", "", 0, false); ok || !strings.Contains(message, "already in progress") || dbusErr != nil {
 		t.Fatalf("duplicate SyncDevice() = ok=%v message=%q err=%v", ok, message, dbusErr)
 	}
 }
@@ -382,6 +378,49 @@ func TestDaemonPairFailure(t *testing.T) {
 	if ok || name != "" || message != "Pairing failed: invalid PIN" || dbusErr != nil {
 		t.Fatalf("Pair() failure = ok=%v name=%q message=%q err=%v", ok, name, message, dbusErr)
 	}
+}
+
+func TestPairDoesNotBlockDeviceStatusPolling(t *testing.T) {
+	requestStarted := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/info":
+			select {
+			case <-requestStarted:
+			default:
+				close(requestStarted)
+			}
+			time.Sleep(500 * time.Millisecond)
+			_, _ = w.Write([]byte(`{"name":"SlowPhone","folders":[]}`))
+		case "/api/pair":
+			_, _ = w.Write([]byte(`{"success":true,"token":"token","server_name":"SlowPhone"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	ip, port := testServerAddress(t, server)
+
+	d := newTestDaemon(t, &fakeMounter{})
+	result := make(chan struct{})
+	go func() {
+		_, _, _, _ = d.Pair("123456", ip, port)
+		close(result)
+	}()
+	select {
+	case <-requestStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Pair() did not start its network request")
+	}
+
+	start := time.Now()
+	if _, dbusErr := d.GetDevicesJSON(); dbusErr != nil {
+		t.Fatalf("GetDevicesJSON() failed: %v", dbusErr)
+	}
+	if elapsed := time.Since(start); elapsed > 250*time.Millisecond {
+		t.Fatalf("GetDevicesJSON() blocked for %v while Pair() was waiting on the network", elapsed)
+	}
+	<-result
 }
 
 func TestDaemonStopUnmountsMountedDevices(t *testing.T) {
@@ -428,5 +467,56 @@ func TestDaemonVerifyAndTouchHeartbeat(t *testing.T) {
 	}
 	if _, ok := d.lastSeen[ip]; !ok {
 		t.Fatal("verifyAndTouch() did not record last seen")
+	}
+}
+
+func TestProbeBackoffIsMonotonicAndCapped(t *testing.T) {
+	previous := time.Duration(0)
+	for failures := 1; failures <= 10; failures++ {
+		delay := probeBackoff(failures)
+		if delay < previous {
+			t.Fatalf("probeBackoff(%d) = %v, decreased from %v", failures, delay, previous)
+		}
+		previous = delay
+	}
+	if got := probeBackoff(10); got != time.Minute {
+		t.Fatalf("probeBackoff(10) = %v, want %v", got, time.Minute)
+	}
+}
+
+func TestCheckStatusBacksOffOfflineDeviceProbes(t *testing.T) {
+	originalScan, originalScanMDNS := discoveryScan, discoveryScanMDNS
+	t.Cleanup(func() {
+		discoveryScan = originalScan
+		discoveryScanMDNS = originalScanMDNS
+	})
+	discoveryScan = func(time.Duration) ([]discovery.DiscoveredDevice, error) { return nil, nil }
+	discoveryScanMDNS = func(time.Duration) ([]discovery.DiscoveredDevice, error) { return nil, nil }
+
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+	ip, port := testServerAddress(t, server)
+
+	d := newTestDaemon(t, &fakeMounter{})
+	if err := keyring.SaveConfig(keyring.Config{
+		PairedDevices: map[string]keyring.DeviceInfo{
+			"Offline Phone": {Name: "Offline Phone", IP: ip, Port: port, Token: "token"},
+		},
+	}); err != nil {
+		t.Fatalf("SaveConfig() failed: %v", err)
+	}
+
+	d.checkStatus(true)
+	first := requests.Load()
+	if first == 0 {
+		t.Fatal("checkStatus() did not probe the offline device")
+	}
+	d.checkStatus(false)
+	if got := requests.Load(); got != first {
+		t.Fatalf("checkStatus() probed the offline device again during backoff: %d -> %d requests", first, got)
 	}
 }

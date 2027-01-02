@@ -18,6 +18,24 @@ const (
 
 var configMu sync.Mutex
 
+func lockConfig() (func(), error) {
+	configMu.Lock()
+	path, err := getConfigPath()
+	if err != nil {
+		configMu.Unlock()
+		return nil, err
+	}
+	unlock, err := acquireConfigLock(path)
+	if err != nil {
+		configMu.Unlock()
+		return nil, err
+	}
+	return func() {
+		unlock()
+		configMu.Unlock()
+	}, nil
+}
+
 type DeviceInfo struct {
 	Name            string `json:"name"`
 	IP              string `json:"ip"`
@@ -72,9 +90,23 @@ func saveConfigLocked(cfg Config) error {
 		return err
 	}
 
-	// Atomic write: write to temp file then rename to avoid partial reads by other threads
-	tmpPath := path + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0600); err != nil {
+	// Atomic write with a unique temp file; the config file lock serializes
+	// read-modify-write across processes.
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
 		return err
 	}
 	return os.Rename(tmpPath, path)
@@ -115,14 +147,24 @@ func loadConfigLocked() (Config, error) {
 }
 
 func SaveConfig(cfg Config) error {
-	configMu.Lock()
-	defer configMu.Unlock()
+	unlock, err := lockConfig()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return saveConfigLocked(cfg)
 }
 
+func ConfigPath() (string, error) {
+	return getConfigPath()
+}
+
 func LoadConfig() (Config, error) {
-	configMu.Lock()
-	defer configMu.Unlock()
+	unlock, err := lockConfig()
+	if err != nil {
+		return Config{}, err
+	}
+	defer unlock()
 	return loadConfigLocked()
 }
 
@@ -170,6 +212,36 @@ func LookupDevice(name, ip string) (DeviceInfo, bool) {
 	return DeviceInfo{}, false
 }
 
+// ResolveDevice resolves a paired device by exact or case-insensitive name, or
+// falls back to the last used server when name is empty.
+func ResolveDevice(cfg Config, name string) (DeviceInfo, bool) {
+	if name != "" {
+		if dev, ok := cfg.PairedDevices[name]; ok {
+			return dev, true
+		}
+		for n, dev := range cfg.PairedDevices {
+			if strings.EqualFold(n, name) {
+				dev.Name = n
+				return dev, true
+			}
+		}
+		return DeviceInfo{}, false
+	}
+	if cfg.LastServerName != "" {
+		if dev, ok := cfg.PairedDevices[cfg.LastServerName]; ok {
+			return dev, true
+		}
+	}
+	if cfg.LastServerIP != "" {
+		return DeviceInfo{
+			Name: cfg.LastServerName,
+			IP:   cfg.LastServerIP,
+			Port: cfg.LastServerPort,
+		}, true
+	}
+	return DeviceInfo{}, false
+}
+
 func SaveToken(serverID, token string) error {
 	if serverID == "" {
 		serverID = DefaultKey
@@ -177,8 +249,11 @@ func SaveToken(serverID, token string) error {
 	// Save to system keyring if available
 	keyringErr := oskeyring.Set(ServiceName, serverID, token)
 
-	configMu.Lock()
-	defer configMu.Unlock()
+	unlock, err := lockConfig()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	cfg, _ := loadConfigLocked()
 	if cfg.Tokens == nil {
@@ -210,8 +285,11 @@ func GetToken(serverID string) (string, error) {
 		return tok, nil
 	}
 
-	configMu.Lock()
-	defer configMu.Unlock()
+	unlock, err := lockConfig()
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 
 	cfg, err := loadConfigLocked()
 	if err != nil {
@@ -252,18 +330,24 @@ func DeleteToken(serverID string) error {
 	}
 	_ = oskeyring.Delete(ServiceName, serverID)
 
-	configMu.Lock()
-	defer configMu.Unlock()
+	unlock, err := lockConfig()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	cfg, err := loadConfigLocked()
-	if err == nil {
-		delete(cfg.Tokens, serverID)
-		if serverID == DefaultKey {
-			cfg.DefaultToken = ""
-		}
-		_ = saveConfigLocked(cfg)
+	if err != nil && !os.IsNotExist(err) {
+		return err
 	}
-	return nil
+	if err != nil {
+		return nil
+	}
+	delete(cfg.Tokens, serverID)
+	if serverID == DefaultKey {
+		cfg.DefaultToken = ""
+	}
+	return saveConfigLocked(cfg)
 }
 
 // UpdatePairedDevice updates or renames a paired device in config when tokens match
@@ -276,8 +360,11 @@ func UpdatePairedDeviceSecure(name, ip string, port, tlsPort int, certFP, token 
 	if name == "" {
 		return nil
 	}
-	configMu.Lock()
-	defer configMu.Unlock()
+	unlock, err := lockConfig()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	cfg, err := loadConfigLocked()
 	if err != nil && !os.IsNotExist(err) {
@@ -324,8 +411,7 @@ func UpdatePairedDeviceSecure(name, ip string, port, tlsPort int, certFP, token 
 	if token != "" {
 		err1 := oskeyring.Set(ServiceName, newKey, token)
 		err2 := oskeyring.Set(ServiceName, name, token)
-		err3 := oskeyring.Set(ServiceName, DefaultKey, token)
-		if err1 == nil && err2 == nil && err3 == nil {
+		if err1 == nil && err2 == nil {
 			keyringSuccess = true
 		}
 	}
@@ -335,13 +421,9 @@ func UpdatePairedDeviceSecure(name, ip string, port, tlsPort int, certFP, token 
 		// Fallback: save to json only if keyring is unavailable
 		savedToken = token
 		cfg.Tokens[newKey] = token
-		cfg.Tokens[DefaultKey] = token
-		cfg.DefaultToken = token
 	} else {
 		// Keyring succeeded: do not store token in json
 		delete(cfg.Tokens, newKey)
-		delete(cfg.Tokens, DefaultKey)
-		cfg.DefaultToken = ""
 	}
 
 	cfg.PairedDevices[name] = DeviceInfo{
@@ -369,8 +451,11 @@ func EnsureSyncFoldersInConfig(deviceName string, remoteSyncFolders []string) er
 	if deviceName == "" || len(remoteSyncFolders) == 0 {
 		return nil
 	}
-	configMu.Lock()
-	defer configMu.Unlock()
+	unlock, err := lockConfig()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	cfg, err := loadConfigLocked()
 	if err != nil && !os.IsNotExist(err) {
@@ -399,8 +484,11 @@ func EnsureSyncFoldersInConfig(deviceName string, remoteSyncFolders []string) er
 
 // GetSyncMappings returns the map of remoteFolderName -> localPath for a device.
 func GetSyncMappings(deviceName string) map[string]string {
-	configMu.Lock()
-	defer configMu.Unlock()
+	unlock, err := lockConfig()
+	if err != nil {
+		return make(map[string]string)
+	}
+	defer unlock()
 
 	cfg, err := loadConfigLocked()
 	if err != nil || cfg.SyncMappings == nil {
@@ -418,8 +506,11 @@ func GetSyncMappings(deviceName string) map[string]string {
 
 // SetSyncMapping saves a local folder path mapping for a specific device and remote folder.
 func SetSyncMapping(deviceName, remoteFolder, localPath string) error {
-	configMu.Lock()
-	defer configMu.Unlock()
+	unlock, err := lockConfig()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	cfg, err := loadConfigLocked()
 	if err != nil && !os.IsNotExist(err) {
@@ -438,8 +529,11 @@ func SetSyncMapping(deviceName, remoteFolder, localPath string) error {
 
 // SetSyncMappingsBatch atomically updates all folder mappings for a device.
 func SetSyncMappingsBatch(deviceName string, mappings map[string]string) error {
-	configMu.Lock()
-	defer configMu.Unlock()
+	unlock, err := lockConfig()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	cfg, err := loadConfigLocked()
 	if err != nil && !os.IsNotExist(err) {

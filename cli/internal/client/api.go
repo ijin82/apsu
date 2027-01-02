@@ -18,6 +18,8 @@ import (
 	"time"
 )
 
+const DefaultPort = 8484
+
 // NewSecureHTTPClient returns an http.Client verifying peer certificate SHA-256 fingerprint (Certificate Pinning)
 func NewSecureHTTPClient(certFingerprint string, timeout time.Duration) *http.Client {
 	transport := &http.Transport{
@@ -66,11 +68,6 @@ type PairResponse struct {
 	TLSPort         int    `json:"tls_port,omitempty"`
 	CertFingerprint string `json:"cert_fingerprint,omitempty"`
 	Error           string `json:"error,omitempty"`
-}
-
-func Pair(ip string, port int, pin string, deviceName string) (string, string, error) {
-	token, serverName, _, _, err := PairSecure(ip, port, pin, deviceName)
-	return token, serverName, err
 }
 
 func PairSecure(ip string, port int, pin string, deviceName string) (string, string, int, string, error) {
@@ -226,7 +223,7 @@ func VerifyTokenSecure(ip string, port, tlsPort int, certFP, token string) bool 
 		return false
 	}
 	if port <= 0 {
-		port = 8484
+		port = DefaultPort
 	}
 
 	httpClient, baseURL := getHTTPClientAndBaseURL(ip, port, tlsPort, certFP, 3000*time.Millisecond)
@@ -300,7 +297,7 @@ func SendHeartbeatSecure(ip string, port, tlsPort int, certFP, token string) (ti
 		return time.Time{}, fmt.Errorf("heartbeat requires an IP address and token")
 	}
 	if port <= 0 {
-		port = 8484
+		port = DefaultPort
 	}
 	httpClient, baseURL := getHTTPClientAndBaseURL(ip, port, tlsPort, certFP, 3000*time.Millisecond)
 	heartbeatURL := fmt.Sprintf("%s/api/heartbeat", baseURL)
@@ -367,7 +364,7 @@ func postSyncSessionSecure(ip string, port, tlsPort int, certFP, token, endpoint
 		return fmt.Errorf("sync session request requires an IP address and token")
 	}
 	if port <= 0 {
-		port = 8484
+		port = DefaultPort
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {
@@ -453,11 +450,6 @@ type davResourceType struct {
 type davMultiStatus struct {
 	XMLName   xml.Name      `xml:"multistatus"`
 	Responses []davResponse `xml:"response"`
-}
-
-// ListRemoteTree recursively lists all files and directories in remoteFolder via PROPFIND.
-func ListRemoteTree(ip string, port int, token string, folderName string) (map[string]RemoteFileInfo, error) {
-	return ListRemoteTreeSecure(ip, port, 0, "", token, folderName)
 }
 
 // ListRemoteTreeSecure recursively lists files and directories over TLS when configured
@@ -554,11 +546,6 @@ func ListRemoteTreeSecure(ip string, port, tlsPort int, certFP, token, folderNam
 	return result, nil
 }
 
-// UploadFile uploads a local file to the phone WebDAV server via HTTP PUT.
-func UploadFile(ip string, port int, token string, remotePath string, localPath string) error {
-	return UploadFileSecure(ip, port, 0, "", token, remotePath, localPath)
-}
-
 // UploadFileSecure uploads a local file over TLS when configured, verifying cert fingerprint
 func UploadFileSecure(ip string, port, tlsPort int, certFP string, token string, remotePath string, localPath string) error {
 	file, err := os.Open(localPath)
@@ -600,18 +587,70 @@ func UploadFileSecure(ip string, port, tlsPort int, certFP string, token string,
 	return nil
 }
 
-// DeleteRemote deletes a file or directory on the phone WebDAV server via HTTP DELETE.
-func DeleteRemote(ip string, port int, token string, remotePath string) error {
-	return DeleteRemoteSecure(ip, port, 0, "", token, remotePath)
-}
-
-// DeleteRemoteSecure deletes a remote file or directory over TLS when configured
-func DeleteRemoteSecure(ip string, port, tlsPort int, certFP string, token string, remotePath string) error {
+func escapeRemotePath(remotePath string) string {
 	parts := strings.Split(strings.TrimPrefix(remotePath, "/"), "/")
 	for i, p := range parts {
 		parts[i] = url.PathEscape(p)
 	}
-	escapedPath := strings.Join(parts, "/")
+	return strings.Join(parts, "/")
+}
+
+const atomicUploadTempPrefix = ".apsu-tmp-"
+
+// IsAtomicUploadTemp reports whether a remote path is a leftover temporary
+// upload created by UploadFileAtomicSecure.
+func IsAtomicUploadTemp(remotePath string) bool {
+	return strings.HasPrefix(path.Base(strings.TrimSuffix(remotePath, "/")), atomicUploadTempPrefix)
+}
+
+// MoveRemoteSecure atomically moves one remote path over another using WebDAV MOVE.
+func MoveRemoteSecure(ip string, port, tlsPort int, certFP, token, oldPath, newPath string) error {
+	httpClient, baseURL := getHTTPClientAndBaseURL(ip, port, tlsPort, certFP, 30*time.Second)
+	oldURL := fmt.Sprintf("%s/%s", baseURL, escapeRemotePath(oldPath))
+	newURL := fmt.Sprintf("%s/%s", baseURL, escapeRemotePath(newPath))
+	req, err := http.NewRequest("MOVE", oldURL, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Destination", newURL)
+	req.Header.Set("Overwrite", "T")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("MOVE %s -> %s failed: status %d", oldPath, newPath, resp.StatusCode)
+	}
+	return nil
+}
+
+// UploadFileAtomicSecure uploads to a temporary name in the target directory and
+// then moves it into place, preventing interrupted transfers from leaving a
+// truncated destination file.
+func UploadFileAtomicSecure(ip string, port, tlsPort int, certFP, token, remotePath, localPath string) error {
+	cleanPath := strings.TrimPrefix(remotePath, "/")
+	dir := path.Dir(cleanPath)
+	tmpName := fmt.Sprintf("%s%d-%s", atomicUploadTempPrefix, time.Now().UnixNano(), path.Base(cleanPath))
+	tmpPath := tmpName
+	if dir != "." && dir != "/" {
+		tmpPath = dir + "/" + tmpName
+	}
+	if err := UploadFileSecure(ip, port, tlsPort, certFP, token, tmpPath, localPath); err != nil {
+		_ = DeleteRemoteSecure(ip, port, tlsPort, certFP, token, tmpPath)
+		return err
+	}
+	if err := MoveRemoteSecure(ip, port, tlsPort, certFP, token, tmpPath, cleanPath); err != nil {
+		_ = DeleteRemoteSecure(ip, port, tlsPort, certFP, token, tmpPath)
+		return fmt.Errorf("atomic replace of %s failed: %w", cleanPath, err)
+	}
+	return nil
+}
+
+// DeleteRemoteSecure deletes a remote file or directory over TLS when configured
+func DeleteRemoteSecure(ip string, port, tlsPort int, certFP string, token string, remotePath string) error {
+	escapedPath := escapeRemotePath(remotePath)
 
 	httpClient, baseURL := getHTTPClientAndBaseURL(ip, port, tlsPort, certFP, 30*time.Second)
 	deleteURL := fmt.Sprintf("%s/%s", baseURL, escapedPath)
@@ -633,18 +672,9 @@ func DeleteRemoteSecure(ip string, port, tlsPort int, certFP string, token strin
 	return nil
 }
 
-// MkcolRemote creates a directory on the phone WebDAV server via HTTP MKCOL.
-func MkcolRemote(ip string, port int, token string, remotePath string) error {
-	return MkcolRemoteSecure(ip, port, 0, "", token, remotePath)
-}
-
 // MkcolRemoteSecure creates a directory on the phone WebDAV server over TLS when configured
 func MkcolRemoteSecure(ip string, port, tlsPort int, certFP string, token string, remotePath string) error {
-	parts := strings.Split(strings.TrimPrefix(remotePath, "/"), "/")
-	for i, p := range parts {
-		parts[i] = url.PathEscape(p)
-	}
-	escapedPath := strings.Join(parts, "/")
+	escapedPath := escapeRemotePath(remotePath)
 
 	httpClient, baseURL := getHTTPClientAndBaseURL(ip, port, tlsPort, certFP, 30*time.Second)
 	mkcolURL := fmt.Sprintf("%s/%s", baseURL, escapedPath)

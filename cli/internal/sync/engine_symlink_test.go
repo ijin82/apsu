@@ -3,6 +3,7 @@ package sync
 import (
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -43,6 +44,24 @@ func newUploadTestServer(
 			uploads[strings.TrimPrefix(r.URL.Path, "/")] = string(data)
 			mu.Unlock()
 			w.WriteHeader(http.StatusCreated)
+		case "MOVE":
+			destURL, err := url.Parse(r.Header.Get("Destination"))
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			src := strings.TrimPrefix(r.URL.Path, "/")
+			dest := strings.TrimPrefix(destURL.Path, "/")
+			mu.Lock()
+			if data, ok := uploads[src]; ok {
+				uploads[dest] = data
+				delete(uploads, src)
+				mu.Unlock()
+				w.WriteHeader(http.StatusCreated)
+			} else {
+				mu.Unlock()
+				w.WriteHeader(http.StatusNotFound)
+			}
 		default:
 			w.WriteHeader(http.StatusMethodNotAllowed)
 		}

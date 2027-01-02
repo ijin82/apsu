@@ -31,18 +31,31 @@ var rootCmd = &cobra.Command{
 
 var errCommandFailed = errors.New("command failed")
 var scanDevices = discovery.Scan
+var scanTimeout = 3 * time.Second
 
 func failCommand(format string, args ...interface{}) error {
 	fmt.Printf(format, args...)
 	return errCommandFailed
 }
 
+func loadClientConfig() (keyring.Config, error) {
+	cfg, err := keyring.LoadConfig()
+	if err == nil || os.IsNotExist(err) {
+		return cfg, nil
+	}
+	path, pathErr := keyring.ConfigPath()
+	if pathErr != nil || path == "" {
+		path = "~/.config/apsu/client_config.json"
+	}
+	return cfg, fmt.Errorf("failed to load client config %s: %w; run 'apsu pair' or repair the file", path, err)
+}
+
 var scanCmd = &cobra.Command{
 	Use:   "scan",
 	Short: "Scan local network for active Apsu phones",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		fmt.Println("🔍 Scanning local network for Apsu devices (3s)...")
-		devices, err := scanDevices(3 * time.Second)
+		fmt.Printf("🔍 Scanning local network for Apsu devices (%s)...\n", scanTimeout)
+		devices, err := scanDevices(scanTimeout)
 		if err != nil {
 			return failCommand("❌ Scan error: %v\n", err)
 		}
@@ -91,7 +104,7 @@ var pairCmd = &cobra.Command{
 					return nil
 				}
 				if targetPort == 0 {
-					targetPort = 8484
+					targetPort = client.DefaultPort
 				}
 			}
 		}
@@ -140,31 +153,21 @@ var mountCmd = &cobra.Command{
 	Use:   "mount [device_name]",
 	Short: "Mount phone drive in file manager (Nautilus)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, _ := keyring.LoadConfig()
+		cfg, err := loadClientConfig()
+		if err != nil {
+			return failCommand("❌ %v\n", err)
+		}
 
 		targetName := ""
 		if len(args) > 0 {
 			targetName = args[0]
 		}
 
-		targetIP := cfg.LastServerIP
-		targetPort := cfg.LastServerPort
-
-		if targetName != "" {
-			if dev, ok := cfg.PairedDevices[targetName]; ok {
-				targetIP = dev.IP
-				targetPort = dev.Port
-			} else {
-				// Search by prefix or case-insensitive
-				for name, dev := range cfg.PairedDevices {
-					if strings.EqualFold(name, targetName) {
-						targetName = name
-						targetIP = dev.IP
-						targetPort = dev.Port
-						break
-					}
-				}
-			}
+		targetIP, targetPort := "", 0
+		if dev, ok := keyring.ResolveDevice(cfg, targetName); ok {
+			targetName = dev.Name
+			targetIP = dev.IP
+			targetPort = dev.Port
 		}
 
 		// Verify or discover IP if missing or unreachable
@@ -191,7 +194,9 @@ var mountCmd = &cobra.Command{
 					cfg.LastServerName = targetName
 					cfg.LastServerIP = targetIP
 					cfg.LastServerPort = targetPort
-					_ = keyring.SaveConfig(cfg)
+					if err := keyring.SaveConfig(cfg); err != nil {
+						fmt.Printf("⚠️ Failed to save the selected device: %v\n", err)
+					}
 				}
 			}
 		}
@@ -203,9 +208,6 @@ var mountCmd = &cobra.Command{
 		deviceKey := keyring.NormalizeServerKey(targetName)
 		token, err := keyring.GetToken(deviceKey)
 		if err != nil || token == "" {
-			token, err = keyring.GetToken("")
-		}
-		if err != nil || token == "" {
 			return failCommand("❌ Device not paired yet. Please run 'apsu pair' first.\n")
 		}
 
@@ -216,10 +218,15 @@ var mountCmd = &cobra.Command{
 			return errCommandFailed
 		}
 
-		_ = keyring.UpdatePairedDeviceSecure(targetName, targetIP, targetPort, stored.TLSPort, stored.CertFingerprint, token)
+		if err := keyring.UpdatePairedDeviceSecure(targetName, targetIP, targetPort, stored.TLSPort, stored.CertFingerprint, token); err != nil {
+			fmt.Printf("⚠️ Failed to update the paired device: %v\n", err)
+		}
 
 		m := mount.GetMounter()
-		isMounted, _ := m.IsMounted(targetIP, targetPort)
+		isMounted, mountErr := m.IsMounted(targetIP, targetPort)
+		if mountErr != nil {
+			fmt.Printf("⚠️ Could not inspect mount state: %v\n", mountErr)
+		}
 		if isMounted {
 			fmt.Printf("Phone '%s' is already mounted at %s:%d\n", targetName, targetIP, targetPort)
 		} else {
@@ -241,27 +248,19 @@ var unmountCmd = &cobra.Command{
 	Use:   "unmount [device_name]",
 	Short: "Unmount phone drive",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, _ := keyring.LoadConfig()
+		cfg, err := loadClientConfig()
+		if err != nil {
+			return failCommand("❌ %v\n", err)
+		}
 		m := mount.GetMounter()
 
-		targetIP := cfg.LastServerIP
-		targetPort := cfg.LastServerPort
-
+		requestedName := ""
 		if len(args) > 0 {
-			targetName := args[0]
-			if dev, ok := cfg.PairedDevices[targetName]; ok {
-				targetIP = dev.IP
-				targetPort = dev.Port
-			} else {
-				for name, dev := range cfg.PairedDevices {
-					if strings.EqualFold(name, targetName) {
-						targetIP = dev.IP
-						targetPort = dev.Port
-						break
-					}
-				}
-			}
+			requestedName = args[0]
 		}
+		dev, _ := keyring.ResolveDevice(cfg, requestedName)
+		targetIP := dev.IP
+		targetPort := dev.Port
 
 		if targetIP == "" {
 			return failCommand("❌ No known phone recorded. Run 'apsu mount' first.\n")
@@ -280,7 +279,10 @@ var statusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "Check connection and mount status of all devices",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, _ := keyring.LoadConfig()
+		cfg, err := loadClientConfig()
+		if err != nil {
+			return failCommand("❌ %v\n", err)
+		}
 		m := mount.GetMounter()
 
 		fmt.Println("Apsu Multi-Device Status:")
@@ -308,9 +310,6 @@ var statusCmd = &cobra.Command{
 		for name, dev := range devicesToShow {
 			deviceKey := keyring.NormalizeServerKey(name)
 			token, _ := keyring.GetToken(deviceKey)
-			if token == "" {
-				token, _ = keyring.GetToken("")
-			}
 
 			isReachable := false
 			if dev.IP != "" {
@@ -324,14 +323,20 @@ var statusCmd = &cobra.Command{
 
 			isMounted := false
 			if dev.IP != "" {
-				isMounted, _ = m.IsMounted(dev.IP, dev.Port)
+				var mountErr error
+				isMounted, mountErr = m.IsMounted(dev.IP, dev.Port)
+				if mountErr != nil {
+					fmt.Printf("   Mount:    ⚠️ Could not inspect mount state: %v\n", mountErr)
+				}
 			}
 
 			fmt.Printf("\n📱 Device: %s (%s:%d)\n", name, dev.IP, dev.Port)
 			if token != "" && isReachable {
 				if client.VerifyTokenSecure(dev.IP, dev.Port, dev.TLSPort, dev.CertFingerprint, token) {
 					fmt.Println("   Pairing:  ✅ Paired")
-					_ = keyring.UpdatePairedDeviceSecure(name, dev.IP, dev.Port, dev.TLSPort, dev.CertFingerprint, token)
+					if err := keyring.UpdatePairedDeviceSecure(name, dev.IP, dev.Port, dev.TLSPort, dev.CertFingerprint, token); err != nil {
+						fmt.Printf("   ⚠️ Failed to update the paired device: %v\n", err)
+					}
 				} else {
 					fmt.Println("   Pairing:  ⚠️ Invalid/Expired Token (re-pair required: 'apsu pair')")
 				}
@@ -394,15 +399,19 @@ var daemonCmd = &cobra.Command{
 }
 
 var (
-	syncList bool
-	syncMap  string
+	syncList              bool
+	syncMap               string
+	syncAllowMassDeletion bool
 )
 
 var syncCmd = &cobra.Command{
 	Use:   "sync [device_name]",
 	Short: "Synchronize desktop folders to phone (Desktop ➔ Phone One-Way Sync)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, _ := keyring.LoadConfig()
+		cfg, err := loadClientConfig()
+		if err != nil {
+			return failCommand("❌ %v\n", err)
+		}
 		targetName := cfg.LastServerName
 		if len(args) > 0 {
 			targetName = args[0]
@@ -440,6 +449,10 @@ var syncCmd = &cobra.Command{
 		// Handle --list flag
 		if syncList {
 			mappings := keyring.GetSyncMappings(targetName)
+			configPath, pathErr := keyring.ConfigPath()
+			if pathErr != nil || configPath == "" {
+				configPath = "~/.config/apsu/client_config.json"
+			}
 			fmt.Printf("Sync Folder Mappings for '%s':\n", targetName)
 			if len(mappings) == 0 {
 				fmt.Println("  (No mappings configured yet. Run 'apsu sync' while device is online to discover folders)")
@@ -448,7 +461,7 @@ var syncCmd = &cobra.Command{
 			for rFolder, lPath := range mappings {
 				status := "configured"
 				if lPath == "" {
-					status = "unmapped (edit in ~/.config/apsu/client_config.json)"
+					status = fmt.Sprintf("unmapped (edit in %s)", configPath)
 				} else if _, err := os.Stat(lPath); err != nil {
 					status = "local path not found"
 				}
@@ -458,20 +471,11 @@ var syncCmd = &cobra.Command{
 		}
 
 		// Find device IP and port
-		targetIP := cfg.LastServerIP
-		targetPort := cfg.LastServerPort
-		if dev, ok := cfg.PairedDevices[targetName]; ok {
+		targetIP, targetPort := "", 0
+		if dev, ok := keyring.ResolveDevice(cfg, targetName); ok {
+			targetName = dev.Name
 			targetIP = dev.IP
 			targetPort = dev.Port
-		} else {
-			for name, dev := range cfg.PairedDevices {
-				if strings.EqualFold(name, targetName) {
-					targetIP = dev.IP
-					targetPort = dev.Port
-					targetName = name
-					break
-				}
-			}
 		}
 
 		if targetIP == "" {
@@ -489,14 +493,11 @@ var syncCmd = &cobra.Command{
 			return failCommand("❌ Device '%s' not found on local network.\n", targetName)
 		}
 		if targetPort <= 0 {
-			targetPort = 8484
+			targetPort = client.DefaultPort
 		}
 
 		deviceKey := keyring.NormalizeServerKey(targetName)
 		token, err := keyring.GetToken(deviceKey)
-		if err != nil || token == "" {
-			token, _ = keyring.GetToken("")
-		}
 		if token == "" {
 			return failCommand("❌ Device '%s' not paired yet. Please run 'apsu pair' first.\n", targetName)
 		}
@@ -511,6 +512,11 @@ var syncCmd = &cobra.Command{
 			return failCommand("❌ Failed to initialize sync logger: %v\n", err)
 		}
 		engine := apsusync.NewSyncEngineWithProgress(logger)
+		engine.AllowMassDeletion = syncAllowMassDeletion
+		historyPath, pathErr := apsusync.GetLogPath()
+		if pathErr != nil {
+			historyPath = "~/.config/apsu/sync_history.log"
+		}
 
 		fmt.Printf("🔄 Synchronizing folders for '%s' (%s:%d)...\n", targetName, targetIP, targetPort)
 		stats, summary, err := engine.SyncDevice(targetName, targetIP, targetPort, token)
@@ -520,10 +526,10 @@ var syncCmd = &cobra.Command{
 
 		fmt.Printf("✅ Sync completed: %s\n", summary)
 		if stats.ErrorCount > 0 {
-			fmt.Printf("⚠️ %d errors encountered. Check ~/.config/apsu/sync_history.log for details.\n", stats.ErrorCount)
+			fmt.Printf("⚠️ %d errors encountered. Check %s for details.\n", stats.ErrorCount, historyPath)
 			return errCommandFailed
 		} else {
-			fmt.Println("📁 All folders up to date! Log saved to ~/.config/apsu/sync_history.log")
+			fmt.Printf("📁 All folders up to date! Log saved to %s\n", historyPath)
 		}
 		return nil
 	},
@@ -531,13 +537,15 @@ var syncCmd = &cobra.Command{
 
 func init() {
 	pairCmd.Flags().StringVar(&pairIP, "ip", "", "Phone IP address")
-	pairCmd.Flags().IntVar(&pairPort, "port", 8484, "Phone port")
+	pairCmd.Flags().IntVar(&pairPort, "port", client.DefaultPort, "Phone port")
 	pairCmd.Flags().StringVar(&pairPIN, "pin", "", "6-digit pairing PIN")
 
 	mountCmd.Flags().BoolVarP(&openAfterMount, "open", "o", false, "Open in file manager after mounting")
+	scanCmd.Flags().DurationVar(&scanTimeout, "timeout", 3*time.Second, "Discovery scan timeout")
 
 	syncCmd.Flags().BoolVar(&syncList, "list", false, "List configured sync folders and their mappings")
 	syncCmd.Flags().StringVar(&syncMap, "map", "", "Set mapping: \"RemoteFolder=/path/to/local\"")
+	syncCmd.Flags().BoolVar(&syncAllowMassDeletion, "allow-mass-deletion", false, "Allow deleting more than half of remote files/directories")
 
 	rootCmd.AddCommand(scanCmd)
 	rootCmd.AddCommand(pairCmd)

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -47,5 +48,73 @@ func TestSyncLoggerRotation(t *testing.T) {
 	}
 	if !strings.Contains(text, "Device_20]") {
 		t.Fatalf("Device_20 should be present")
+	}
+}
+
+func TestSyncLoggersKeepConcurrentSessionsSeparate(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "sync_history.log")
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+			logger, err := NewSyncLogger(logPath)
+			if err != nil {
+				t.Errorf("NewSyncLogger() failed: %v", err)
+				return
+			}
+			device := fmt.Sprintf("Device_%d", index)
+			logger.StartSession(device)
+			for j := 0; j < 10; j++ {
+				logger.Log("Music", "CREATE FILE", fmt.Sprintf("%s_file_%d.txt", device, j), "")
+			}
+			if err := logger.EndSession("SUCCESS", "done"); err != nil {
+				t.Errorf("EndSession() failed: %v", err)
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	sessions, err := ReadHistory(logPath, 10)
+	if err != nil {
+		t.Fatalf("ReadHistory() failed: %v", err)
+	}
+	if len(sessions) != 2 {
+		t.Fatalf("ReadHistory() returned %d sessions, want 2", len(sessions))
+	}
+	for _, session := range sessions {
+		device := ""
+		if strings.Contains(session.Header, "Device_0]") {
+			device = "Device_0"
+		} else if strings.Contains(session.Header, "Device_1]") {
+			device = "Device_1"
+		}
+		if device == "" {
+			t.Fatalf("unexpected session header: %q", session.Header)
+		}
+		if len(session.Lines) != 10 {
+			t.Fatalf("%s has %d lines, want 10", device, len(session.Lines))
+		}
+		for _, line := range session.Lines {
+			if !strings.Contains(line, device+"_file_") {
+				t.Fatalf("%s mixed another device's line: %q", device, line)
+			}
+		}
+	}
+}
+
+func TestSyncLoggerEndSessionReportsUnreadableHistory(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "sync_history.log")
+	logger, err := NewSyncLogger(logPath)
+	if err != nil {
+		t.Fatalf("NewSyncLogger() failed: %v", err)
+	}
+	logger.StartSession("Phone")
+	logger.Log("Music", "CREATE FILE", "track.mp3", "")
+	if err := os.Mkdir(logPath, 0700); err != nil {
+		t.Fatalf("failed to create unreadable history path: %v", err)
+	}
+	if err := logger.EndSession("SUCCESS", "done"); err == nil {
+		t.Fatal("EndSession() reported success even though the history file could not be read")
 	}
 }

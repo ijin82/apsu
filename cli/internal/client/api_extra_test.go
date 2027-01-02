@@ -105,12 +105,6 @@ func TestPairSecure(t *testing.T) {
 		t.Fatal("empty device name was not replaced by a fallback")
 	}
 
-	// The Pair wrapper returns the same token/server name.
-	token, serverName, err = Pair(ip, port, "123456", "Wrapper PC")
-	if err != nil || token != "paired-token" || serverName != "Phone" {
-		t.Fatalf("Pair() = token=%q name=%q err=%v", token, serverName, err)
-	}
-
 	if _, _, _, _, err := PairSecure(ip, port, "000000", "Test PC"); err == nil || !strings.Contains(err.Error(), "invalid PIN") {
 		t.Fatalf("PairSecure() wrong-PIN error = %v", err)
 	}
@@ -402,10 +396,10 @@ func TestListRemoteTreeSecure(t *testing.T) {
 		t.Fatal("file from another folder was included")
 	}
 
-	// The non-TLS wrapper uses the same parsing path.
-	tree, err = ListRemoteTree(ip, port, "token", "Music")
+	// A non-TLS server uses the same parsing path.
+	tree, err = ListRemoteTreeSecure(ip, port, 0, "", "token", "Music")
 	if err != nil || len(tree) != 3 {
-		t.Fatalf("ListRemoteTree() = len=%d err=%v", len(tree), err)
+		t.Fatalf("ListRemoteTreeSecure() plaintext = len=%d err=%v", len(tree), err)
 	}
 
 	notFound := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -465,8 +459,8 @@ func TestUploadRemoteFile(t *testing.T) {
 		t.Fatalf("uploaded body = %q", string(lastBody))
 	}
 
-	if err := UploadFile(ip, port, "token", "/Music/simple.txt", localPath); err != nil {
-		t.Fatalf("UploadFile() failed: %v", err)
+	if err := UploadFileSecure(ip, port, 0, "", "token", "/Music/simple.txt", localPath); err != nil {
+		t.Fatalf("UploadFileSecure() plaintext failed: %v", err)
 	}
 	if err := UploadFileSecure(ip, port, 0, "", "token", "/Music/file.txt", filepath.Join(t.TempDir(), "missing.txt")); err == nil {
 		t.Fatal("UploadFileSecure() succeeded for a missing local file")
@@ -515,20 +509,20 @@ func TestDeleteAndMkcolRemote(t *testing.T) {
 	if err := DeleteRemoteSecure(ip, port, 0, "", "token", "/Music/delete me.txt"); err != nil {
 		t.Fatalf("DeleteRemoteSecure() failed: %v", err)
 	}
-	if err := DeleteRemote(ip, port, "token", "/Music/missing.txt"); err != nil {
-		t.Fatalf("DeleteRemote() 404 should be idempotent: %v", err)
+	if err := DeleteRemoteSecure(ip, port, 0, "", "token", "/Music/missing.txt"); err != nil {
+		t.Fatalf("DeleteRemoteSecure() 404 should be idempotent: %v", err)
 	}
-	if err := DeleteRemote(ip, port, "token", "/Music/fail.txt"); err == nil || !strings.Contains(err.Error(), "DELETE /Music/fail.txt failed: status 500") {
+	if err := DeleteRemoteSecure(ip, port, 0, "", "token", "/Music/fail.txt"); err == nil || !strings.Contains(err.Error(), "DELETE /Music/fail.txt failed: status 500") {
 		t.Fatalf("DELETE failure error = %v", err)
 	}
 
 	if err := MkcolRemoteSecure(ip, port, 0, "", "token", "/Music/new dir"); err != nil {
 		t.Fatalf("MkcolRemoteSecure() failed: %v", err)
 	}
-	if err := MkcolRemote(ip, port, "token", "/Music/exists"); err != nil {
-		t.Fatalf("MkcolRemote() 405 should be treated as existing: %v", err)
+	if err := MkcolRemoteSecure(ip, port, 0, "", "token", "/Music/exists"); err != nil {
+		t.Fatalf("MkcolRemoteSecure() 405 should be treated as existing: %v", err)
 	}
-	if err := MkcolRemote(ip, port, "token", "/Music/fail"); err == nil || !strings.Contains(err.Error(), "MKCOL /Music/fail failed: status 500") {
+	if err := MkcolRemoteSecure(ip, port, 0, "", "token", "/Music/fail"); err == nil || !strings.Contains(err.Error(), "MKCOL /Music/fail failed: status 500") {
 		t.Fatalf("MKCOL failure error = %v", err)
 	}
 	if len(requests) < 6 {

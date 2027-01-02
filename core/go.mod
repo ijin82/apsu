@@ -1,6 +1,6 @@
 module apsu/core
 
-go 1.26.0
+go 1.26.7
 
 require (
 	github.com/grandcat/zeroconf v1.0.0
@@ -10,7 +10,6 @@ require (
 require (
 	github.com/cenkalti/backoff v2.2.1+incompatible // indirect
 	github.com/miekg/dns v1.1.75 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/mobile v0.0.0-20261011034528-197770444867 // indirect
 	golang.org/x/mod v0.42.0 // indirect
 	golang.org/x/sync v0.24.0 // indirect

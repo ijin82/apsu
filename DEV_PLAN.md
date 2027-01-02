@@ -50,12 +50,12 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–6, 8–22:
+Updated after Iterations 1–6, 8–23:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
-| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `internal/jniunicode`, `cmd/server` | total 86.6%; auth 94.4%, server 87.6%, storage 90.3%, discovery 95.8%, jniunicode 100.0%, cmd/server 26.2% |
-| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 71.4%; client 86.3%, dbus 41.4%, discovery 63.9%, keyring 79.8%, mount 91.8%, sync 84.9%, cmd/apsu 29.1% |
+| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `internal/jniunicode`, `cmd/server` | total 86.5%; auth 94.4%, server 87.4%, storage 90.3%, discovery 95.8%, jniunicode 100.0%, cmd/server 26.2% |
+| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 75.0%; client 86.6%, dbus 55.4%, discovery 65.4%, keyring 79.9%, mount 91.8%, sync 84.4%, cmd/apsu 33.3% |
 | `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest` (23 JVM tests) | JaCoCo line coverage 13.6% overall (UI/Service untested); floor 10% |
 | `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests with coverage | `helpers.test.mjs` (13 Node tests) | lines 98.20%, branches 88.39%, functions 97.44% |
 | `scripts/` | Bash; shellcheck; Bats | 6 Bats tests + shellcheck | n/a |
@@ -177,7 +177,7 @@ Coordination notes:
 - [x] **Iteration 20** — End-to-end TLS transport (manual verification pending).
 - [x] **Iteration 21** — Session and local-path safety (manual verification pending).
 - [x] **Iteration 22** — Core durability, consistency, and cleanup (manual verification pending).
-- [ ] **Iteration 23** — CLI/daemon correctness.
+- [x] **Iteration 23** — CLI/daemon correctness (manual verification pending).
 - [ ] **Iteration 24** — Android background reliability.
 - [ ] **Iteration 25** — GNOME lifecycle and cleanup.
 - [ ] **Iteration 26** — Contracts, localization, and structured UI.
@@ -910,7 +910,7 @@ Corrections applied while consolidating:
   `setOnlyAlertOnce`); de-duplicating unchanged notification updates remains open.
 - `HYG-7` is a duplicate of `SEC-8` and is not scheduled separately.
 
-Current review status: **77 records** — 49 open, 25 implemented (manual verification
+Current review status: **77 records** — 37 open, 37 implemented (manual verification
 pending), 1 partially addressed (`AND-4`), 1 resolved (`HYG-3`), and 1 duplicate
 (`HYG-7`).
 
@@ -1072,35 +1072,60 @@ and its fake seam were retained; its `miekg/dns` dependency was updated to v1.1.
 
 ---
 
-## Iteration 23 — CLI/Daemon Correctness (Planned)
+## Iteration 23 — CLI/Daemon Correctness (Implemented; manual verification pending)
 
 **Goal:** make the daemon responsive, multi-device-safe, and honest about failures.
 
-- [ ] `CLI-2` — narrow lock scope and move network/subprocess I/O outside the
+- [x] `CLI-2` — narrow lock scope and move network/subprocess I/O outside the
   device-state lock.
-- [ ] `CLI-3` — make sync loggers session/device-scoped so concurrent devices do
+- [x] `CLI-3` — make sync loggers session/device-scoped so concurrent devices do
   not mix history or progress.
-- [ ] `CLI-4` — make client-config writes safe across processes with unique temp
+- [x] `CLI-4` — make client-config writes safe across processes with unique temp
   names and advisory locking.
-- [ ] `CLI-5` — resolve tokens by device identity and stop unsafe `default_token`
+- [x] `CLI-5` — resolve tokens by device identity and stop unsafe `default_token`
   fallbacks.
-- [ ] `CLI-6` — surface suppressed errors instead of reporting success or empty
+- [x] `CLI-6` — surface suppressed errors instead of reporting success or empty
   lists.
-- [ ] `CLI-7` — report corrupt/unreadable client configuration and provide a repair
+- [x] `CLI-7` — report corrupt/unreadable client configuration and provide a repair
   hint.
-- [ ] `CLI-8` — upload to a temporary remote name and atomically rename into place
+- [x] `CLI-8` — upload to a temporary remote name and atomically rename into place
   with leftover cleanup.
-- [ ] `CLI-9` — count files and directories in the mass-deletion guard and expose
+- [x] `CLI-9` — count files and directories in the mass-deletion guard and expose
   the documented override.
-- [ ] `CLI-10` — replace the 3-second discovery storm with mDNS-first/slow-subnet
+- [x] `CLI-10` — replace the 3-second discovery storm with mDNS-first/slow-subnet
   probing and backoff.
-- [ ] `CLI-11` — consolidate device resolution and the default port constant.
-- [ ] `CLI-12` — remove dead API wrappers and stale literal paths.
-- [ ] `CLI-13` — tidy Go modules and align Go directives/document prerequisites.
+- [x] `CLI-11` — consolidate device resolution and the default port constant.
+- [x] `CLI-12` — remove dead API wrappers and stale literal paths.
+- [x] `CLI-13` — tidy Go modules and align Go directives/document prerequisites.
 
 **Verification:** fake-device concurrency tests, two-device logger tests,
 multi-process config tests, interrupted-upload recovery, discovery/backoff tests,
 and token-resolution matrices; `MANUAL_TESTS.md` → Review Iteration 23.
+
+**Notes:** daemon device maps and in-flight network/subprocess work are now
+separated, with per-run sync engines/loggers and bounded offline-device probe
+backoff. Client-config read-modify-write uses an advisory file lock plus unique
+temporary files. `default_token` remains readable for compatibility but is no
+longer written by pairing; all callers resolve tokens by device. Uploads use an
+`.apsu-tmp-*` name, are verified by `MOVE`, and leftovers are removed before the
+mass-deletion guard counts operations. The guard now counts files and
+directories; `apsu sync --allow-mass-deletion` and the D-Bus `SyncDevice`
+boolean argument expose the override. Discovery is mDNS-first every 3 seconds,
+with subnet scans every 30 seconds and exponential offline probe backoff.
+`Scan`/`ScanMDNS` keep their separate entry points. Dead non-TLS client wrappers
+were removed, the scan timeout is configurable, and the README now names the
+pinned Go 1.26.7 toolchain. Corrupt-config reporting is in the CLI and daemon
+logs; the daemon keeps its previous device view rather than publishing a
+dedicated "config unreadable" D-Bus state. The GNOME/Android hardcoded port
+cleanup is tracked under `GNOME-11` and `AND-7`; Go callers now use
+`client.DefaultPort`.
+
+**Deviations:** an explicit post-upload size probe was not added. The server's
+PUT handler only commits a complete request body and the WebDAV `MOVE` prevents
+a partial destination from becoming visible; size/mtime reconciliation on the
+next sync remains the final check. The GNOME extension currently passes
+`allowMassDeletion=false` through the updated D-Bus signature; no extension UI
+control was added for the override.
 
 ---
 

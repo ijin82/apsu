@@ -56,10 +56,13 @@ func TestCommandTreeAndFlags(t *testing.T) {
 	if mountCmd.Flags().Lookup("open") == nil {
 		t.Fatal("mount command is missing --open")
 	}
-	for _, flag := range []string{"list", "map"} {
+	for _, flag := range []string{"list", "map", "allow-mass-deletion"} {
 		if syncCmd.Flags().Lookup(flag) == nil {
 			t.Fatalf("sync command is missing --%s", flag)
 		}
+	}
+	if scanCmd.Flags().Lookup("timeout") == nil {
+		t.Fatal("scan command is missing --timeout")
 	}
 
 	serviceNames := make(map[string]bool)
@@ -74,6 +77,50 @@ func TestCommandTreeAndFlags(t *testing.T) {
 
 	if sub, _, err := syncCmd.Find([]string{"history"}); err != nil || sub.Name() != "history" {
 		t.Fatalf("sync command is missing the history subcommand: %v", err)
+	}
+}
+
+func TestCorruptClientConfigReportsRepairHint(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path, err := keyring.ConfigPath()
+	if err != nil {
+		t.Fatalf("ConfigPath() failed: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+		t.Fatalf("failed to write corrupt config: %v", err)
+	}
+
+	oldList, oldMap := syncList, syncMap
+	t.Cleanup(func() {
+		syncList, syncMap = oldList, oldMap
+	})
+	syncList = false
+	syncMap = ""
+
+	commands := []struct {
+		name string
+		run  func() error
+	}{
+		{name: "mount", run: func() error { return mountCmd.RunE(mountCmd, nil) }},
+		{name: "unmount", run: func() error { return unmountCmd.RunE(unmountCmd, nil) }},
+		{name: "status", run: func() error { return statusCmd.RunE(statusCmd, nil) }},
+		{name: "sync", run: func() error { return syncCmd.RunE(syncCmd, nil) }},
+	}
+	for _, command := range commands {
+		t.Run(command.name, func(t *testing.T) {
+			var runErr error
+			output := captureStdout(t, func() {
+				runErr = command.run()
+			})
+			if runErr == nil {
+				t.Fatalf("%s command returned nil for a corrupt config", command.name)
+			}
+			if !strings.Contains(output, "failed to load client config") ||
+				!strings.Contains(output, "client_config.json") ||
+				!strings.Contains(output, "apsu pair") {
+				t.Fatalf("%s output = %q", command.name, output)
+			}
+		})
 	}
 }
 

@@ -24,6 +24,8 @@ type SyncLogger struct {
 	events  []client.SyncEvent
 }
 
+var historyFileMu sync.Mutex
+
 func GetLogPath() (string, error) {
 	configDir, err := os.UserConfigDir()
 	if err != nil {
@@ -118,9 +120,14 @@ func (l *SyncLogger) EndSession(status string, summary string) error {
 }
 
 func (l *SyncLogger) appendAndRotate(newSessionText string) error {
+	historyFileMu.Lock()
+	defer historyFileMu.Unlock()
+
 	var existingContent string
 	if data, err := os.ReadFile(l.logPath); err == nil {
 		existingContent = string(data)
+	} else if !os.IsNotExist(err) {
+		return err
 	}
 
 	rawSessions := strings.Split(existingContent, SessionHeaderPrefix)

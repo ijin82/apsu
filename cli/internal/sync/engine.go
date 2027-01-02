@@ -107,7 +107,9 @@ func (p *syncProgressReporter) finish(status, summary, errMsg string, total Sync
 			update.Events = events[p.sentEvents:]
 		}
 	}
-	_ = client.FinishSyncSessionSecure(p.ip, p.port, p.tlsPort, p.certFP, p.token, update)
+	if err := client.FinishSyncSessionSecure(p.ip, p.port, p.tlsPort, p.certFP, p.token, update); err != nil && p.logger != nil {
+		p.logger.LogInfo("Sync session", fmt.Sprintf("Failed to report session completion: %v", err))
+	}
 }
 
 // ProtectedSyncPathPolicy is the client-safe description of paths that cannot be
@@ -219,7 +221,9 @@ func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (
 	var reporter *syncProgressReporter
 	if e.ReportProgress {
 		reporter = &syncProgressReporter{ip: ip, port: port, tlsPort: tlsPort, certFP: certFP, token: token, sessionID: sessionID, logger: e.logger}
-		_ = client.StartSyncSessionSecure(ip, port, tlsPort, certFP, token, sessionID, deviceName)
+		if err := client.StartSyncSessionSecure(ip, port, tlsPort, certFP, token, sessionID, deviceName); err != nil && e.logger != nil {
+			e.logger.LogInfo("Sync session", fmt.Sprintf("Failed to report session start: %v", err))
+		}
 	}
 
 	if e.logger != nil {
@@ -535,6 +539,24 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 		}
 	}
 
+	// Remove leftovers from interrupted atomic uploads before counting
+	// deletions, so a crashed transfer cannot trip the mass-deletion guard.
+	for rel := range remoteFiles {
+		if !client.IsAtomicUploadTemp(rel) {
+			continue
+		}
+		if err := client.DeleteRemoteSecure(ip, port, tlsPort, certFP, token, remoteFolder+"/"+rel); err != nil {
+			if e.logger != nil {
+				e.logger.Log(remoteFolder, "DELETE TEMP ERROR", rel, err.Error())
+			}
+			continue
+		}
+		delete(remoteFiles, rel)
+		if e.logger != nil {
+			e.logger.LogInfo(remoteFolder, fmt.Sprintf("Removed leftover temporary upload: %s", rel))
+		}
+	}
+
 	totalOps := 0
 	for d := range localDirs {
 		if !remoteDirs[d] {
@@ -611,7 +633,7 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 			localFilePath := filepath.Join(localRoot, filepath.FromSlash(rel))
 			remoteFilePath := remoteFolder + "/" + rel
 
-			if err := client.UploadFileSecure(ip, port, tlsPort, certFP, token, remoteFilePath, localFilePath); err != nil {
+			if err := client.UploadFileAtomicSecure(ip, port, tlsPort, certFP, token, remoteFilePath, localFilePath); err != nil {
 				stats.ErrorCount++
 				if e.logger != nil {
 					e.logger.Log(remoteFolder, opType+" ERROR", rel, err.Error())
@@ -654,6 +676,12 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 			filesToDelete++
 		}
 	}
+	dirsToDelete := 0
+	for rel := range remoteDirs {
+		if !localDirs[rel] {
+			dirsToDelete++
+		}
+	}
 
 	if !e.AllowMassDeletion {
 		// Safety rule 1: If local directory is completely empty but remote has files/dirs, abort deletion!
@@ -666,9 +694,12 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 			return stats, fmt.Errorf("%s", errMsg)
 		}
 
-		// Safety rule 2: If sync would delete more than 50% of remote files (when remote has >= 5 files), abort!
-		if len(remoteFiles) >= 5 && float64(filesToDelete)/float64(len(remoteFiles)) > 0.5 {
-			errMsg := fmt.Sprintf("ABORTED: Sync would delete %d of %d remote files (>50%%); deletions aborted for safety", filesToDelete, len(remoteFiles))
+		// Safety rule 2: If sync would delete more than 50% of remote files and
+		// directories (when the remote tree has at least 5 entries), abort.
+		totalRemote := len(remoteFiles) + len(remoteDirs)
+		totalToDelete := filesToDelete + dirsToDelete
+		if totalRemote >= 5 && float64(totalToDelete)/float64(totalRemote) > 0.5 {
+			errMsg := fmt.Sprintf("ABORTED: Sync would delete %d of %d remote files/directories (>50%%); deletions aborted for safety", totalToDelete, totalRemote)
 			if e.logger != nil {
 				e.logger.LogInfo(remoteFolder, errMsg)
 			}

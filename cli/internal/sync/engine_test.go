@@ -134,6 +134,21 @@ func TestSyncEngine(t *testing.T) {
 			remoteFiles[cleanPath] = data
 			w.WriteHeader(http.StatusCreated)
 
+		case "MOVE":
+			destURL, err := url.Parse(r.Header.Get("Destination"))
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			dest := strings.TrimPrefix(destURL.Path, "/")
+			if data, ok := remoteFiles[cleanPath]; ok {
+				remoteFiles[dest] = data
+				delete(remoteFiles, cleanPath)
+				w.WriteHeader(http.StatusCreated)
+			} else {
+				w.WriteHeader(http.StatusNotFound)
+			}
+
 		case "DELETE":
 			delete(remoteFiles, cleanPath)
 			delete(remoteDirs, cleanPath)
@@ -443,6 +458,21 @@ func TestSyncEngine_SymlinkEscapeProtection(t *testing.T) {
 			body, _ := io.ReadAll(r.Body)
 			uploadedFiles[strings.TrimPrefix(r.URL.Path, "/")] = string(body)
 			w.WriteHeader(http.StatusCreated)
+		case "MOVE":
+			destURL, err := url.Parse(r.Header.Get("Destination"))
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			dest := strings.TrimPrefix(destURL.Path, "/")
+			src := strings.TrimPrefix(r.URL.Path, "/")
+			if body, ok := uploadedFiles[src]; ok {
+				uploadedFiles[dest] = body
+				delete(uploadedFiles, src)
+				w.WriteHeader(http.StatusCreated)
+			} else {
+				w.WriteHeader(http.StatusNotFound)
+			}
 		}
 	}))
 	defer server.Close()

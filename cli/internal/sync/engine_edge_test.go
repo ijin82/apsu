@@ -181,6 +181,21 @@ func TestSyncDeviceUpdatesFile(t *testing.T) {
 			uploadedContent = string(data)
 			remoteFiles[strings.TrimPrefix(r.URL.Path, "/")] = uploadedContent
 			w.WriteHeader(http.StatusCreated)
+		case "MOVE":
+			destURL, err := url.Parse(r.Header.Get("Destination"))
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			src := strings.TrimPrefix(r.URL.Path, "/")
+			dest := strings.TrimPrefix(destURL.Path, "/")
+			if content, ok := remoteFiles[src]; ok {
+				remoteFiles[dest] = content
+				delete(remoteFiles, src)
+				w.WriteHeader(http.StatusCreated)
+			} else {
+				w.WriteHeader(http.StatusNotFound)
+			}
 		case http.MethodDelete:
 			w.WriteHeader(http.StatusNoContent)
 		}
@@ -278,6 +293,8 @@ func TestSyncDeviceDeleteError(t *testing.T) {
 		case "PROPFIND":
 			writeRemoteTree(w, "Music", remoteFiles, map[string]bool{"Music": true})
 		case http.MethodPut:
+			w.WriteHeader(http.StatusCreated)
+		case "MOVE":
 			w.WriteHeader(http.StatusCreated)
 		case http.MethodDelete:
 			w.WriteHeader(http.StatusInternalServerError)
@@ -379,6 +396,8 @@ func TestSyncDeviceMassDeletionSafetyRule(t *testing.T) {
 			writeRemoteTree(w, "Backup", remoteFiles, map[string]bool{"Backup": true})
 		case http.MethodPut:
 			w.WriteHeader(http.StatusCreated)
+		case "MOVE":
+			w.WriteHeader(http.StatusCreated)
 		case http.MethodDelete:
 			t.Fatal("DELETE must not be called when the mass-deletion guard aborts")
 		}
@@ -394,6 +413,200 @@ func TestSyncDeviceMassDeletionSafetyRule(t *testing.T) {
 	}
 	if !strings.Contains(summary, "deletions aborted") {
 		t.Fatalf("summary = %q", summary)
+	}
+}
+
+func TestSyncDeviceMassDeletionCountsDirectories(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	localDir := filepath.Join(t.TempDir(), "Local")
+	if err := os.MkdirAll(localDir, 0755); err != nil {
+		t.Fatalf("failed to create local dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(localDir, "keep.txt"), []byte("keep"), 0644); err != nil {
+		t.Fatalf("failed to write local file: %v", err)
+	}
+	if err := keyring.SetSyncMapping("DirSafetyPhone", "Backup", localDir); err != nil {
+		t.Fatalf("failed to set mapping: %v", err)
+	}
+
+	remoteDirs := map[string]bool{
+		"Backup":    true,
+		"Backup/d1": true,
+		"Backup/d2": true,
+		"Backup/d3": true,
+		"Backup/d4": true,
+		"Backup/d5": true,
+	}
+	const info = `{"name":"DirSafetyPhone","folders":[{"id":"1","name":"Backup","is_sync":true}]}`
+	ip, port := syncTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			if r.URL.Path == "/api/info" {
+				_, _ = w.Write([]byte(info))
+				return
+			}
+			http.NotFound(w, r)
+		case "PROPFIND":
+			writeRemoteTree(w, "Backup", nil, remoteDirs)
+		case "PUT", "MOVE":
+			w.WriteHeader(http.StatusCreated)
+		case "DELETE":
+			t.Fatal("DELETE must not be called when the directory mass-deletion guard aborts")
+		}
+	})
+
+	engine := NewSyncEngine(nil)
+	stats, summary, err := engine.SyncDevice("DirSafetyPhone", ip, port, "token")
+	if err != nil {
+		t.Fatalf("SyncDevice() failed: %v", err)
+	}
+	if stats.DeletedCount != 0 {
+		t.Fatalf("DeletedCount = %d, want 0", stats.DeletedCount)
+	}
+	if !strings.Contains(summary, "deletions aborted") || !strings.Contains(summary, "files/directories") {
+		t.Fatalf("summary = %q", summary)
+	}
+}
+
+func TestSyncDeviceMassDeletionExactlyHalfAllowed(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	localDir := filepath.Join(t.TempDir(), "Local")
+	if err := os.MkdirAll(localDir, 0755); err != nil {
+		t.Fatalf("failed to create local dir: %v", err)
+	}
+	remoteFiles := map[string]string{}
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		if err := os.WriteFile(filepath.Join(localDir, name), []byte(name), 0644); err != nil {
+			t.Fatalf("failed to write local file: %v", err)
+		}
+		remoteFiles["Backup/"+name] = name
+	}
+	for _, name := range []string{"d.txt", "e.txt", "f.txt"} {
+		remoteFiles["Backup/"+name] = name
+	}
+	if err := keyring.SetSyncMapping("HalfPhone", "Backup", localDir); err != nil {
+		t.Fatalf("failed to set mapping: %v", err)
+	}
+
+	const info = `{"name":"HalfPhone","folders":[{"id":"1","name":"Backup","is_sync":true}]}`
+	var deletes []string
+	ip, port := syncTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			if r.URL.Path == "/api/info" {
+				_, _ = w.Write([]byte(info))
+				return
+			}
+			http.NotFound(w, r)
+		case "PROPFIND":
+			writeRemoteTree(w, "Backup", remoteFiles, map[string]bool{"Backup": true})
+		case "PUT", "MOVE":
+			w.WriteHeader(http.StatusCreated)
+		case "DELETE":
+			deletes = append(deletes, r.URL.Path)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+
+	engine := NewSyncEngine(nil)
+	stats, summary, err := engine.SyncDevice("HalfPhone", ip, port, "token")
+	if err != nil {
+		t.Fatalf("SyncDevice() failed: %v", err)
+	}
+	if stats.DeletedCount != 3 {
+		t.Fatalf("DeletedCount = %d, want 3 (summary: %s)", stats.DeletedCount, summary)
+	}
+	if len(deletes) != 3 {
+		t.Fatalf("DELETE requests = %v", deletes)
+	}
+}
+
+func TestSyncDeviceMassDeletionOverride(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	localDir := filepath.Join(t.TempDir(), "Local")
+	if err := os.MkdirAll(localDir, 0755); err != nil {
+		t.Fatalf("failed to create local dir: %v", err)
+	}
+	if err := keyring.SetSyncMapping("OverridePhone", "Backup", localDir); err != nil {
+		t.Fatalf("failed to set mapping: %v", err)
+	}
+	remoteFiles := map[string]string{
+		"Backup/1.txt": "1",
+		"Backup/2.txt": "2",
+		"Backup/3.txt": "3",
+		"Backup/4.txt": "4",
+		"Backup/5.txt": "5",
+	}
+	const info = `{"name":"OverridePhone","folders":[{"id":"1","name":"Backup","is_sync":true}]}`
+	ip, port := syncTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			if r.URL.Path == "/api/info" {
+				_, _ = w.Write([]byte(info))
+				return
+			}
+			http.NotFound(w, r)
+		case "PROPFIND":
+			writeRemoteTree(w, "Backup", remoteFiles, map[string]bool{"Backup": true})
+		case "DELETE":
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+
+	engine := NewSyncEngine(nil)
+	engine.AllowMassDeletion = true
+	stats, summary, err := engine.SyncDevice("OverridePhone", ip, port, "token")
+	if err != nil {
+		t.Fatalf("SyncDevice() failed: %v", err)
+	}
+	if stats.DeletedCount != 5 {
+		t.Fatalf("DeletedCount = %d, want 5 (summary: %s)", stats.DeletedCount, summary)
+	}
+}
+
+func TestSyncDeviceRemovesLeftoverAtomicUpload(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	localDir := filepath.Join(t.TempDir(), "Local")
+	if err := os.MkdirAll(localDir, 0755); err != nil {
+		t.Fatalf("failed to create local dir: %v", err)
+	}
+	if err := keyring.SetSyncMapping("RecoveryPhone", "Backup", localDir); err != nil {
+		t.Fatalf("failed to set mapping: %v", err)
+	}
+	remoteFiles := map[string]string{
+		"Backup/.apsu-tmp-123-partial.txt": "partial",
+	}
+	const info = `{"name":"RecoveryPhone","folders":[{"id":"1","name":"Backup","is_sync":true}]}`
+	var deletes []string
+	ip, port := syncTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			if r.URL.Path == "/api/info" {
+				_, _ = w.Write([]byte(info))
+				return
+			}
+			http.NotFound(w, r)
+		case "PROPFIND":
+			writeRemoteTree(w, "Backup", remoteFiles, map[string]bool{"Backup": true})
+		case "DELETE":
+			deletes = append(deletes, r.URL.Path)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+
+	engine := NewSyncEngine(nil)
+	stats, summary, err := engine.SyncDevice("RecoveryPhone", ip, port, "token")
+	if err != nil {
+		t.Fatalf("SyncDevice() failed: %v", err)
+	}
+	if stats.DeletedCount != 0 || stats.ErrorCount != 0 {
+		t.Fatalf("stats = %+v, summary = %q", stats, summary)
+	}
+	if len(deletes) != 1 || deletes[0] != "/Backup/.apsu-tmp-123-partial.txt" {
+		t.Fatalf("DELETE requests = %v", deletes)
+	}
+	if strings.Contains(summary, "deletions aborted") {
+		t.Fatalf("leftover cleanup was blocked by the mass-deletion guard: %q", summary)
 	}
 }
 

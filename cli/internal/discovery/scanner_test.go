@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -89,6 +90,35 @@ func TestScanTimeoutWithoutDevices(t *testing.T) {
 	}
 }
 
+func TestScanMDNSDoesNotProbeSubnets(t *testing.T) {
+	originalMDNS, originalSubnets := scanMDNSFunc, scanSubnetsFunc
+	t.Cleanup(func() {
+		scanMDNSFunc = originalMDNS
+		scanSubnetsFunc = originalSubnets
+	})
+	scanMDNSFunc = func(ctx context.Context, out chan<- DiscoveredDevice) {
+		select {
+		case out <- DiscoveredDevice{Name: "MDNS Phone", IP: "192.0.2.10", Port: 8484}:
+		case <-ctx.Done():
+		}
+	}
+	var subnetCalled atomic.Bool
+	scanSubnetsFunc = func(ctx context.Context, port int, out chan<- DiscoveredDevice) {
+		subnetCalled.Store(true)
+	}
+
+	devices, err := ScanMDNS(time.Second)
+	if err != nil {
+		t.Fatalf("ScanMDNS() failed: %v", err)
+	}
+	if len(devices) != 1 || devices[0].IP != "192.0.2.10" {
+		t.Fatalf("ScanMDNS() devices = %+v", devices)
+	}
+	if subnetCalled.Load() {
+		t.Fatal("ScanMDNS() invoked the subnet probe")
+	}
+}
+
 func TestGetLocalSubnetPrefixes(t *testing.T) {
 	for _, prefix := range getLocalSubnetPrefixes() {
 		parts := strings.Split(prefix, ".")
@@ -117,6 +147,9 @@ func TestIsApsuChallenge(t *testing.T) {
 	header.Set("Www-Authenticate", `Basic realm="Apsu"`)
 	if isApsuChallenge(&http.Response{StatusCode: http.StatusOK, Header: header}) {
 		t.Fatal("non-401 response matched as a challenge")
+	}
+	if !isApsuChallenge(&http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{}}) {
+		t.Fatal("429 response was not treated as a reachable Apsu server")
 	}
 }
 

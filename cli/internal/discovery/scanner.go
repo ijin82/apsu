@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"apsu/cli/internal/client"
 	"github.com/grandcat/zeroconf"
 )
 
@@ -28,6 +29,15 @@ var (
 
 // Scan performs parallel mDNS and subnet discovery, returning immediately upon finding devices
 func Scan(timeout time.Duration) ([]DiscoveredDevice, error) {
+	return scan(timeout, true)
+}
+
+// ScanMDNS performs mDNS-only discovery, suitable for frequent status polling.
+func ScanMDNS(timeout time.Duration) ([]DiscoveredDevice, error) {
+	return scan(timeout, false)
+}
+
+func scan(timeout time.Duration, includeSubnets bool) ([]DiscoveredDevice, error) {
 	deviceFound := make(chan DiscoveredDevice, 32)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -41,12 +51,14 @@ func Scan(timeout time.Duration) ([]DiscoveredDevice, error) {
 		scanMDNSFunc(ctx, deviceFound)
 	}()
 
-	// 2. Fast Subnet Scan
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		scanSubnetsFunc(ctx, 8484, deviceFound)
-	}()
+	if includeSubnets {
+		// 2. Fast Subnet Scan
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			scanSubnetsFunc(ctx, client.DefaultPort, deviceFound)
+		}()
+	}
 
 	// Wait in background and close channel
 	go func() {
@@ -220,6 +232,9 @@ func probeApsuHost(ctx context.Context, targetIP string, port int) (DiscoveredDe
 }
 
 func isApsuChallenge(resp *http.Response) bool {
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return true
+	}
 	return resp.StatusCode == http.StatusUnauthorized &&
 		strings.Contains(resp.Header.Get("Www-Authenticate"), `realm="Apsu"`)
 }

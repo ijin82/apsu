@@ -452,6 +452,14 @@ upgrade behavior.
 - [ ] Corrupt `client_config.json` and run directory/status/sync commands; they must
   report the unreadable config and a repair hint instead of pretending there are
   no devices.
+- [ ] Leave the daemon running with an unreachable paired device. Confirm that
+  subnet discovery does not run every 3 seconds, that offline probes back off
+  (3s, 6s, 12s, ... up to 60s), and that a phone coming online is found by mDNS
+  quickly and by a subnet scan within about 30 seconds.
+- [ ] Run `apsu scan --timeout 5s` and confirm the advertised timeout is honored.
+  Run `apsu sync --list` with a custom `XDG_CONFIG_HOME` and confirm the config
+  path in the unmapped hint and the sync history path in the final message use
+  the resolved path rather than a hardcoded `~/.config/apsu` literal.
 
 ### Review Iteration 24 — Android Background Reliability
 - [ ] Exercise heavy status/history/config refreshes and JNI calls while watching
