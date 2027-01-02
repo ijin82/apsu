@@ -367,7 +367,7 @@ var daemonCmd = &cobra.Command{
 	Use:   "daemon",
 	Short: "Run background D-Bus service for GNOME Shell extension",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		conn, err := godbus.ConnectSessionBus()
+		conn, err := connectDaemonBus()
 		if err != nil {
 			return failCommand("Failed to connect to session bus: %v\n", err)
 		}
@@ -389,14 +389,22 @@ var daemonCmd = &cobra.Command{
 		service.StartMonitor()
 		fmt.Println("🚀 Apsu D-Bus daemon running on org.apsu.Daemon...")
 
-		sigChan := make(chan os.Signal, 1)
-		signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
-		<-sigChan
+		waitForDaemonSignal()
 
 		fmt.Println("\nStopping daemon...")
 		service.Stop()
 		return nil
 	},
+}
+
+var connectDaemonBus = func() (dbus.DBusConn, error) {
+	return godbus.ConnectSessionBus()
+}
+
+var waitForDaemonSignal = func() {
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+	<-sigChan
 }
 
 var (

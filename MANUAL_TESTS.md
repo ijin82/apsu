@@ -480,9 +480,11 @@ upgrade behavior.
   follows the All files access permission rather than a persisted SAF URI grant:
   with the permission revoked, the app shows the storage card and the folder is
   not accessible; with it granted, sharing and sync work after reboot.
-- [ ] Run an 8-hour screen-off session on Android 14/15, check content descriptions
-  with TalkBack, and switch the language through Android's per-app language
-  setting (not only the in-app switcher); the in-app switcher must remain present.
+- [ ] Run an 8-hour screen-off session on Android 14/15 with the targetSdk 35
+  build; confirm the service stays alive under the `connectedDevice` foreground
+  service type (no `dataSync` six-hour timeout). Check content descriptions with
+  TalkBack and switch the language through Android's per-app language setting
+  (not only the in-app switcher); the in-app switcher must remain present.
 
 ### Review Iteration 25 — GNOME Lifecycle and Cleanup
 - [ ] Restart `apsu.service` five times while the menu is open. There must be no
@@ -501,8 +503,9 @@ upgrade behavior.
 
 ### Review Iteration 26 — Contracts, Localization, and Structured UI
 - [ ] Switch the GNOME session and Android app to Russian and walk through menu,
-  Quick Settings, dialogs, sync status, and history. No hardcoded English status
-  prose should remain (where localization is approved by D2).
+  Quick Settings, dialogs, sync status, and history. The GNOME gettext catalog
+  (`po/ru.po` compiled to `apsu.mo`) and Android resources must leave no hardcoded
+  English status prose.
 - [ ] Compare the same completed sync session on Android and GNOME. Both surfaces
   must show consistent status, counters, finish time, and event semantics.
 - [ ] Enter invalid PINs (wrong length, non-digits) in both clients; both must reject
@@ -511,8 +514,9 @@ upgrade behavior.
   observed in the app and logs.
 
 ### Review Iteration 27 — Repository Hygiene and Verification Closure
-- [ ] Confirm no stale build metadata or root extension zip remains in the working
-  tree, and the root extension package (if retained) contains the current APIs.
+- [ ] Confirm `android/app/debug/output-metadata.json` and the root extension ZIP
+  are absent, and that any newly packaged extension ZIP contains the current D-Bus
+  XML, helpers, and compiled `locale/ru/LC_MESSAGES/apsu.mo`.
 - [ ] Push a branch/PR and record the first remote CI run, including artifact upload
   and any runner-specific failures.
 - [ ] Run the Iteration 7 device + GNOME 45–48 pass and tick only items actually

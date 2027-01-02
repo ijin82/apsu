@@ -55,9 +55,9 @@ Updated after Iterations 1–6, 8–23:
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
 | `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `internal/jniunicode`, `cmd/server` | total 87.0%; auth 94.4%, server 88.1%, storage 90.3%, discovery 95.8%, jniunicode 100.0%, cmd/server 26.2% |
-| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 80.2%; client 87.5%, dbus 74.5%, discovery 65.4%, keyring 79.4%, mount 91.8%, sync 82.7%, cmd/apsu 50.7% |
+| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 80.2%; client 87.5%, dbus 74.5%, discovery 65.4%, keyring 79.4%, mount 91.8%, sync 82.7%, cmd/apsu 53.6% |
 | `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest`, `ApsuStateLoaderTest`, `PinPolicyTest` (33 JVM tests) | JaCoCo line coverage 19.2% overall (UI/Service mostly untested); floor 10% |
-| `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests with coverage | `helpers.test.mjs` (18 Node tests) | lines 98.53%, branches 89.95%, functions 97.67% |
+| `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests with coverage | `helpers.test.mjs` (19 Node tests) | lines 98.64%, branches 90.00%, functions 98.04% |
 | `scripts/` | Bash; shellcheck; Bats | 6 Bats tests + shellcheck | n/a |
 
 Unified local runner: `./scripts/test.sh`. CI workflow:
@@ -178,10 +178,10 @@ Coordination notes:
 - [x] **Iteration 21** — Session and local-path safety (manual verification pending).
 - [x] **Iteration 22** — Core durability, consistency, and cleanup (manual verification pending).
 - [x] **Iteration 23** — CLI/daemon correctness (manual verification pending).
-- [ ] **Iteration 24** — Android background reliability (implemented except `AND-11`; blocked by D3).
+- [x] **Iteration 24** — Android background reliability (manual verification pending).
 - [x] **Iteration 25** — GNOME lifecycle and cleanup (manual verification pending).
-- [ ] **Iteration 26** — Contracts, localization, and structured UI (implemented except `GNOME-7`; blocked by D2).
-- [ ] **Iteration 27** — Repository hygiene and verification closure (partially implemented; D4/D5, remote CI, and manual pass open).
+- [x] **Iteration 26** — Contracts, localization, and structured UI (manual verification pending).
+- [ ] **Iteration 27** — Repository hygiene and verification closure (remote CI and manual pass open).
 
 ---
 
@@ -910,7 +910,7 @@ Corrections applied while consolidating:
   `setOnlyAlertOnce`); de-duplicating unchanged notification updates remains open.
 - `HYG-7` is a duplicate of `SEC-8` and is not scheduled separately.
 
-Current review status: **77 records** — 8 open, 67 implemented (manual verification
+Current review status: **77 records** — 2 open, 73 implemented (manual verification
 pending), 0 partially addressed, 1 resolved (`HYG-3`), and 1 duplicate
 (`HYG-7`).
 
@@ -922,10 +922,10 @@ listed items; ask the user before implementing those items.
 | ID | Decision | Blocks | Status |
 |---|---|---|---|
 | D1 | Should TLS become the default transport for all authenticated traffic, with the pairing response as the trust anchor? This may require re-pairing existing devices. | Iteration 20 (`SEC-1`, `SEC-2`) | Resolved in Iteration 20 |
-| D2 | Should the GNOME extension be localized (EN + RU) like the Android app? | `GNOME-7` (Iteration 26) | Open |
-| D3 | Should `targetSdk` be bumped to 35 with the Android 14/15 foreground-service type review? | `AND-11` (Iteration 24) | Open |
-| D4 | Should the stale tracked debug metadata and root extension zip be deleted, or regenerated? | `HYG-1`, `HYG-2` (Iteration 27) | Open |
-| D5 | Confirm the versioning/release scheme (`1.6.0`, `versionCode 2`, extension integer `2`) and whether `versionCode` must be derived from `versionName`. | `API-2` (Iteration 27) | Partially settled |
+| D2 | Should the GNOME extension be localized (EN + RU) like the Android app? | `GNOME-7` (Iteration 26) | Resolved: localize EN + RU |
+| D3 | Should `targetSdk` be bumped to 35 with the Android 14/15 foreground-service type review? | `AND-11` (Iteration 24) | Resolved: bump to 35, use `connectedDevice` |
+| D4 | Should the stale tracked debug metadata and root extension zip be deleted, or regenerated? | `HYG-1`, `HYG-2` (Iteration 27) | Resolved: delete them and keep ignore rules |
+| D5 | Confirm the versioning/release scheme (`1.6.0`, `versionCode 2`, extension integer `2`) and whether `versionCode` must be derived from `versionName`. | `API-2` (Iteration 27) | Resolved: current scheme confirmed and documented |
 | D6 | Is the LAN threat model "trusted devices only", or must the VFS symlink TOCTOU window be closed? | `SEC-4` (Iteration 21) | Resolved: trusted-device threat model accepted; residual risk documented |
 
 ### Iteration assignment
@@ -1129,7 +1129,7 @@ control was added for the override.
 
 ---
 
-## Iteration 24 — Android Background Reliability (Implemented except `AND-11`; blocked by D3)
+## Iteration 24 — Android Background Reliability (Implemented; manual verification pending)
 
 **Goal:** remove main-thread blocking, service leaks, notification noise, and
 config/port assumptions from the Android app.
@@ -1148,7 +1148,7 @@ config/port assumptions from the Android app.
 - [x] `AND-8` — build default config JSON with a real JSON encoder.
 - [x] `AND-10` — make the SAF storage model honest and handle SD-card/non-primary
   volumes according to the chosen model.
-- [ ] `AND-11` — review the `targetSdk`/foreground-service type policy and test
+- [x] `AND-11` — review the `targetSdk`/foreground-service type policy and test
   long-running sessions on Android 14/15 after D3.
 - [x] `AND-12` — remove dead resources/imports and add localized content
   descriptions.
@@ -1176,10 +1176,12 @@ picker, URI grants are not persisted, and access depends on
 `MANAGE_EXTERNAL_STORAGE`; non-primary volumes map to `/storage/<volume-id>` and
 require that permission.
 
-**Blocked:** `AND-11` remains open pending decision D3 (`targetSdk` 35 and
-foreground-service type policy). The manifest still declares
-`dataSync|connectedDevice` as before; no Android 14/15 overnight validation was
-performed in this environment.
+**D3 follow-up:** `AND-11` is implemented after D3 was resolved: the app targets
+SDK 35 and the service now declares only the `connectedDevice` foreground-service
+type, dropping the `dataSync` type and its Android 14+ six-hour budget. The
+manifest keeps the `FOREGROUND_SERVICE_CONNECTED_DEVICE` permission and the
+Wi-Fi/multicast permissions that satisfy the connected-device prerequisite. The
+Android 14/15 overnight validation remains a manual item.
 
 ---
 
@@ -1230,7 +1232,7 @@ test.
 
 ---
 
-## Iteration 26 — Contracts, Localization, and Structured UI (Implemented except `GNOME-7`; blocked by D2)
+## Iteration 26 — Contracts, Localization, and Structured UI (Implemented; manual verification pending)
 
 **Goal:** make cross-component payloads contract-tested and avoid exposing raw
 engine prose or divergent history formats in localized UIs.
@@ -1241,7 +1243,7 @@ engine prose or divergent history formats in localized UIs.
   Android, and the extension.
 - [x] `AND-9` — replace English engine prose in the Russian Android UI with
   structured status/event codes mapped to localized strings.
-- [ ] `GNOME-7` — localize the extension if D2 approves, keeping helpers
+- [x] `GNOME-7` — localize the extension if D2 approves, keeping helpers
   translation-agnostic and testable.
 - [x] `GNOME-13` — align Android and GNOME sync-history presentation on shared
   structured records/status vocabulary.
@@ -1263,32 +1265,36 @@ Android maps the same statuses and event kinds to localized resources, shows
 localized counts/status labels, and no longer displays raw engine summary/error
 prose in the Compose UI or notification; diagnostics remain in the logs.
 
-**Blocked:** `GNOME-7` (extension localization) is open pending decision D2. The
-extension remains English-only; helpers and their tests are already structured so
-translated labels can be supplied without changing parsing behavior.
+**D2 follow-up:** `GNOME-7` is implemented after D2 was resolved. The extension
+declares `gettext-domain: apsu`, uses `this.gettext` through `_t`, and the pure
+helpers accept an optional translator while defaulting to English for tests. The
+Russian catalog is `gnome-extension/po/ru.po`; `build_gnome_translations.sh`
+compiles it into `locale/ru/LC_MESSAGES/apsu.mo` for packaging and local installs.
+Menus, Quick Settings labels, dialogs, notifications, and history labels pass
+through gettext.
 
 ---
 
-## Iteration 27 — Repository Hygiene and Verification Closure (Partially implemented; D4/D5 and remote/manual items open)
+## Iteration 27 — Repository Hygiene and Verification Closure (Partially implemented; remote CI and manual pass open)
 
 **Goal:** remove stale artifacts, run the never-executed verification passes, and
 close the documented test/versioning gaps.
 
 - [x] `HYG-3` — Iteration 18 is now present in the overview; resolved by this plan
   update.
-- [ ] `HYG-1` — delete the stale tracked debug metadata or regenerate/ignore it
+- [x] `HYG-1` — delete the stale tracked debug metadata or regenerate/ignore it
   per D4.
-- [ ] `HYG-2` — delete or regenerate the stale root extension zip per D4.
+- [x] `HYG-2` — delete or regenerate the stale root extension zip per D4.
 - [ ] `HYG-4` — run CI remotely and record the first green/failed result.
 - [ ] `HYG-5` — run the Iteration 7 manual pass and tick only verified checklist
   items.
 - [x] `HYG-6` — review README architecture wording against the four components.
 - [x] `SEC-8` — move signing credentials out of the worktree, rotate if needed,
   and verify a release build using the new location.
-- [ ] `API-2` — document and audit versioning/release derivation and tag flow
+- [x] `API-2` — document and audit versioning/release derivation and tag flow
   after D5.
 - [x] `TEST-1` — close the listed core test gaps.
-- [ ] `TEST-2` — close the listed CLI/daemon test gaps.
+- [x] `TEST-2` — close the listed CLI/daemon test gaps.
 - [x] `TEST-3` — extract and test the remaining Android pure logic.
 - [x] `TEST-4` — keep GNOME helpers pure/key-based and document runtime-only
   coverage limits.
@@ -1313,14 +1319,20 @@ event labels, and default-config escaping; Node tests cover the shared status an
 event vocabulary and contract fixtures. GNOME README now documents that Node
 coverage measures only `helpers.js`.
 
-**Still open:** `HYG-1`/`HYG-2` await D4 (the stale tracked debug metadata remains;
-the untracked root ZIP is not committed); `HYG-4` needs a remote CI push/PR;
-`HYG-5` needs a real-device and GNOME 45–48 manual pass; `API-2` awaits D5;
-`TEST-2` now covers mount/scan success, service install/start/stop/restart/status,
-daemon command bus-error handling, monitor start/stop, auto-mount/manual-unmount,
+**D4/D5 follow-up:** after the decisions were confirmed, the tracked stale
+`android/app/debug/output-metadata.json` was removed, the stale root
+`apsu@ijin82.github.com.shell-extension.zip` was deleted, and ignore rules cover
+`android/app/debug/`, `android/app/release/`, and the local extension `locale/`
+build output. The current versioning scheme (`1.6.0`, Android `versionCode 2`,
+extension integer `2`) and tag/release flow are documented in `README.md` and
+`scripts/build_release.sh`.
+
+**Still open:** `HYG-4` needs a remote CI push/PR; `HYG-5` needs a real-device and
+GNOME 45–48 manual pass. `TEST-2` now covers mount/scan success, service
+install/start/stop/restart/status, daemon command success and bus-error handling
+through an injected D-Bus connection, monitor start/stop, auto-mount/manual-unmount,
 force-unmount, successful pairing, background sync, and direct client session
-start/update/finish requests; only `daemonCmd`'s live session-bus success path
-remains an integration test.
+start/update/finish requests.
 
 ---
 

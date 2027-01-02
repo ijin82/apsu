@@ -5,6 +5,14 @@
 #   ./scripts/build_release.sh [version]
 #
 # If version is omitted, the script prompts interactively (e.g. 1.0.2).
+# Release versioning (D5, confirmed 2027-01-02):
+# - The CLI and Android versionName share one release version (current: 1.6.0).
+# - The Android versionCode is a monotonic integer (current: 2) set manually in
+#   android/app/build.gradle.kts and bumped with each Android release.
+# - The GNOME extension version is a monotonic integer (current: 2) in
+#   gnome-extension/metadata.json and is bumped with each extension release.
+# - Tags are v<version>; the bundled artifacts are staged under
+#   release_staging/apsu-v<version>/.
 #
 set -e
 

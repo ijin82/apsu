@@ -33,7 +33,7 @@ The project is structured as a monorepo containing:
 
 2. **`android/` — Native Android Application (Kotlin + Jetpack Compose)**
    - Built with Material 3 and Jetpack Compose.
-   - Android 14+ compatible with `ForegroundService` support to keep the server alive in background.
+   - Android 14/15 compatible with a `connectedDevice` `ForegroundService` so the local Wi-Fi server is not subject to the `dataSync` six-hour limit.
    - Folder selection via the Android Storage Access Framework picker; file access itself uses the All files access permission.
    - Threaded IO state loader and guarded JNI bindings (`ApsuNative`/`ApsuBridge`) calling into the Go engine.
    - Multi-language support with on-the-fly switching (English and Russian).
@@ -50,6 +50,7 @@ The project is structured as a monorepo containing:
    - In-extension PIN pairing modal dialog.
    - One-click drive mounting and opening in Nautilus, with one shared checked-in
      D-Bus interface definition and a single lifecycle teardown path.
+   - English and Russian localization through gettext catalogs.
 
 ## Transport Security
 
@@ -256,6 +257,18 @@ systemctl --user restart apsu.service
 > systemctl --user disable apsu.service
 > ```
 > When autostart is disabled, the GNOME Quick Settings toggle stays turned off on boot, and no background polling occurs. You can activate Apsu at any time simply by clicking the toggle in Quick Settings or running `apsu service start`.
+
+## Release Versioning and Tags
+
+The current release scheme is `1.6.0` for the CLI and Android `versionName`,
+Android `versionCode` `2`, and GNOME extension integer version `2`. The CLI and
+Android share the release version supplied to `scripts/build_release.sh`; the
+Android `versionCode` and extension integer are monotonic counters that must be
+bumped manually in `android/app/build.gradle.kts` and
+`gnome-extension/metadata.json` for each release. Tags use the `v<version>` form
+(for example `v1.6.0`), and release artifacts are staged under
+`release_staging/apsu-v<version>/`. Do not bump versions as part of a routine
+change; update all three values together only for an explicit release.
 
 ## Testing
 

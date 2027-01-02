@@ -42,9 +42,17 @@ type DeviceStatus struct {
 	ConnectionState string   `json:"connectionState,omitempty"`
 }
 
+// DBusConn is the subset of godbus.Conn used by the daemon service.
+type DBusConn interface {
+	RequestName(name string, flags godbus.RequestNameFlags) (godbus.RequestNameReply, error)
+	Export(v interface{}, path godbus.ObjectPath, iface string) error
+	Close() error
+	Emit(path godbus.ObjectPath, signal string, values ...interface{}) error
+}
+
 type DaemonService struct {
 	mu              sync.RWMutex
-	conn            *godbus.Conn
+	conn            DBusConn
 	mounter         mount.Mounter
 	phoneFound      bool
 	phoneName       string
@@ -61,7 +69,7 @@ type DaemonService struct {
 	monitorDone     chan struct{}
 }
 
-func NewDaemonService(conn *godbus.Conn) *DaemonService {
+func NewDaemonService(conn DBusConn) *DaemonService {
 	return &DaemonService{
 		conn:            conn,
 		mounter:         mount.GetMounter(),

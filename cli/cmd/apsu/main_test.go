@@ -15,10 +15,12 @@ import (
 	"testing"
 	"time"
 
+	"apsu/cli/internal/dbus"
 	"apsu/cli/internal/discovery"
 	"apsu/cli/internal/keyring"
 	"apsu/cli/internal/mount"
 	apsusync "apsu/cli/internal/sync"
+	godbus "github.com/godbus/dbus/v5"
 )
 
 func captureStdout(t *testing.T, fn func()) string {
@@ -53,6 +55,24 @@ type cmdFakeMounter struct {
 	unmountErr   error
 	isMountedErr error
 	openErr      error
+}
+
+type fakeDaemonConn struct{}
+
+func (fakeDaemonConn) RequestName(string, godbus.RequestNameFlags) (godbus.RequestNameReply, error) {
+	return godbus.RequestNameReplyPrimaryOwner, nil
+}
+
+func (fakeDaemonConn) Export(interface{}, godbus.ObjectPath, string) error {
+	return nil
+}
+
+func (fakeDaemonConn) Close() error {
+	return nil
+}
+
+func (fakeDaemonConn) Emit(godbus.ObjectPath, string, ...interface{}) error {
+	return nil
 }
 
 func (f *cmdFakeMounter) Mount(ip string, port int, token string) error {
@@ -478,6 +498,31 @@ func TestDaemonCommandSessionBusError(t *testing.T) {
 	})
 	if runErr == nil || !strings.Contains(output, "Failed to connect to session bus") {
 		t.Fatalf("daemon command = err=%v output=%q", runErr, output)
+	}
+}
+
+func TestDaemonCommandSuccessPath(t *testing.T) {
+	oldConnect, oldWait := connectDaemonBus, waitForDaemonSignal
+	t.Cleanup(func() {
+		connectDaemonBus = oldConnect
+		waitForDaemonSignal = oldWait
+	})
+	connectDaemonBus = func() (dbus.DBusConn, error) {
+		return fakeDaemonConn{}, nil
+	}
+	waited := false
+	waitForDaemonSignal = func() {
+		waited = true
+	}
+
+	var runErr error
+	output := captureStdout(t, func() {
+		runErr = daemonCmd.RunE(daemonCmd, nil)
+	})
+	if runErr != nil || !waited ||
+		!strings.Contains(output, "D-Bus daemon running") ||
+		!strings.Contains(output, "Stopping daemon") {
+		t.Fatalf("daemon success = err=%v waited=%v output=%q", runErr, waited, output)
 	}
 }
 

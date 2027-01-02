@@ -51,6 +51,7 @@ Thumbs.db
 *.zip
 *.shell-extension.zip
 gnome-extension/*.zip
+gnome-extension/locale/
 release/
 release_staging/
 apsu-*-linux-android/
