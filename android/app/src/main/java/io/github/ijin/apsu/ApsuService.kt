@@ -12,7 +12,6 @@ import android.net.NetworkRequest
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-
 import android.net.wifi.WifiManager
 import android.os.PowerManager
 import kotlinx.coroutines.*
@@ -24,6 +23,9 @@ class ApsuService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var notificationLanguage: String? = null
+    private val notificationTracker = NotificationUpdateTracker()
+    private val lifecycleState = ApsuServiceState()
 
     companion object {
         const val CHANNEL_ID = "apsu_service_channel_v2"
@@ -33,11 +35,7 @@ class ApsuService : Service() {
         const val ACTION_STOP = "io.github.ijin.apsu.STOP"
 
         val isRunning: Boolean
-            get() = try {
-                ApsuBridge.isServerRunning()
-            } catch (e: Exception) {
-                false
-            }
+            get() = ApsuNative.isServerRunning()
 
         fun start(context: Context) {
             val intent = Intent(context, ApsuService::class.java).apply {
@@ -51,39 +49,46 @@ class ApsuService : Service() {
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, ApsuService::class.java).apply {
-                action = ACTION_STOP
-            }
-            context.startService(intent)
+            context.stopService(Intent(context, ApsuService::class.java))
         }
     }
 
     override fun onCreate() {
         super.onCreate()
-        createNotificationChannel()
+        ensureNotificationChannelLanguage()
         registerNetworkCallback()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                stopSyncStatusUpdates()
-                stopKeepAlive()
-                releaseLocks()
-                ApsuBridge.stopServer()
-                stopForeground(true)
-                stopSelf()
+                lifecycleState.markStopped()
+                // A stop request may arrive through startForegroundService; promote
+                // briefly so the service never sits un-promoted before teardown.
+                startForeground(NOTIFICATION_ID, buildNotification())
+                stopServiceWork()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelfResult(startId)
+                return START_NOT_STICKY
             }
             else -> {
+                lifecycleState.markStarted()
+                ensureNotificationChannelLanguage()
                 startForeground(NOTIFICATION_ID, buildNotification())
+                notificationTracker.prime(getLocalizedContext().getString(R.string.notification_text))
                 acquireLocks()
-                startServer()
+                serviceScope.launch {
+                    startServer()
+                }
             }
         }
         return START_STICKY
     }
 
     private fun acquireLocks() {
+        if (!lifecycleState.canHandleNetworkChange()) {
+            return
+        }
         try {
             if (wakeLock == null || wakeLock?.isHeld == false) {
                 val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -121,16 +126,24 @@ class ApsuService : Service() {
             connectivityManager = cm
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
+                    if (!lifecycleState.canHandleNetworkChange()) {
+                        return
+                    }
                     android.util.Log.i("ApsuService", "Network available; refreshing server discovery")
                     serviceScope.launch {
-                        try {
-                            if (ApsuBridge.isServerRunning()) {
-                                ApsuBridge.refreshDiscovery()
-                            }
-                        } catch (e: Exception) {
-                            android.util.Log.w("ApsuService", "Failed to refresh discovery: ${e.message}")
+                        if (!lifecycleState.canHandleNetworkChange()) {
+                            return@launch
                         }
-                        acquireLocks()
+                        try {
+                            if (ApsuNative.isServerRunning()) {
+                                ApsuNative.refreshDiscovery()
+                            }
+                        } catch (t: Throwable) {
+                            android.util.Log.w("ApsuService", "Failed to refresh discovery: ${t.message}")
+                        }
+                        if (lifecycleState.canHandleNetworkChange()) {
+                            acquireLocks()
+                        }
                     }
                 }
             }
@@ -174,9 +187,14 @@ class ApsuService : Service() {
         }
     }
 
-    private var keepAliveJob: kotlinx.coroutines.Job? = null
-    private var syncStatusJob: kotlinx.coroutines.Job? = null
-    private val serviceScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
+    private var keepAliveJob: Job? = null
+    private var syncStatusJob: Job? = null
+    private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    private fun currentServerPort(): Int =
+        ApsuRuntimeStatus.parse(ApsuNative.getStatusJSON())?.port
+            ?.takeIf { it > 0 }
+            ?: ApsuRuntimeStatus.DEFAULT_PORT
 
     private fun startKeepAlive() {
         keepAliveJob?.cancel()
@@ -184,9 +202,9 @@ class ApsuService : Service() {
             while (isActive) {
                 delay(30000L) // every 30 seconds
                 try {
-                    // Touch local loopback socket to prevent Android Wi-Fi radio power-collapse
+                    // Touch the active loopback port to prevent Wi-Fi radio power-collapse.
                     java.net.Socket().use { socket ->
-                        socket.connect(java.net.InetSocketAddress("127.0.0.1", 8484), 1000)
+                        socket.connect(java.net.InetSocketAddress("127.0.0.1", currentServerPort()), 1000)
                     }
                 } catch (ignored: Exception) {
                     // Server might be busy or restarting
@@ -201,26 +219,38 @@ class ApsuService : Service() {
     }
 
     private fun startServer() {
+        if (!lifecycleState.canHandleNetworkChange()) {
+            return
+        }
         try {
             val configDir = filesDir.absolutePath
-            ApsuBridge.initEngine(configDir)
-            val success = ApsuBridge.startServer()
+            ApsuNative.initEngine(configDir)
+            if (!lifecycleState.canHandleNetworkChange()) {
+                return
+            }
+            val success = ApsuNative.startServer()
             android.util.Log.i("ApsuNative", "startServer returned: $success")
             if (success) {
                 startKeepAlive()
                 startSyncStatusUpdates()
             }
-        } catch (e: Exception) {
-            android.util.Log.e("ApsuNative", "Failed to start server", e)
+        } catch (t: Throwable) {
+            android.util.Log.e("ApsuNative", "Failed to start server", t)
         }
     }
 
-    override fun onDestroy() {
+    private fun stopServiceWork() {
+        lifecycleState.markStopped()
         unregisterNetworkCallback()
         stopSyncStatusUpdates()
         stopKeepAlive()
         releaseLocks()
-        ApsuBridge.stopServer()
+        ApsuNative.stopServer()
+    }
+
+    override fun onDestroy() {
+        stopServiceWork()
+        serviceScope.cancel()
         super.onDestroy()
     }
 
@@ -231,14 +261,26 @@ class ApsuService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun getLocalizedContext(): Context {
+    private fun currentLanguageCode(): String {
         val prefs = getSharedPreferences("apsu_prefs", Context.MODE_PRIVATE)
-        val lang = prefs.getString("app_language", "en") ?: "en"
+        return prefs.getString("app_language", "en") ?: "en"
+    }
+
+    private fun getLocalizedContext(): Context {
+        val lang = currentLanguageCode()
         val locale = java.util.Locale(lang)
         val config = android.content.res.Configuration(resources.configuration).apply {
             setLocale(locale)
         }
         return createConfigurationContext(config)
+    }
+
+    private fun ensureNotificationChannelLanguage() {
+        val language = currentLanguageCode()
+        if (language != notificationLanguage) {
+            createNotificationChannel()
+            notificationLanguage = language
+        }
     }
 
     private fun createNotificationChannel() {
@@ -276,11 +318,8 @@ class ApsuService : Service() {
     }
 
     private fun updateSyncNotification() {
-        val session = try {
-            ApsuSyncSession.parse(ApsuBridge.getSyncSessionJSON())
-        } catch (e: Exception) {
-            null
-        }
+        ensureNotificationChannelLanguage()
+        val session = ApsuSyncSession.parse(ApsuNative.getSyncSessionJSON())
         val locCtx = getLocalizedContext()
         val text = when {
             session == null -> locCtx.getString(R.string.notification_text)
@@ -327,6 +366,9 @@ class ApsuService : Service() {
             )
             session.status == "interrupted" -> locCtx.getString(R.string.notification_sync_interrupted)
             else -> locCtx.getString(R.string.notification_text)
+        }
+        if (!notificationTracker.shouldUpdate(text)) {
+            return
         }
         getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification(text))
     }

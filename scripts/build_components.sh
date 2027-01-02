@@ -303,7 +303,11 @@ run_android_apk() {
 
     echo ""
     echo "==> Building Android ${variant} APK"
-    (cd "${ROOT_DIR}/android" && ./gradlew "${task}" --console=plain)
+    local gradle_args=("${task}")
+    if [ "${variant}" = "release" ]; then
+        gradle_args+=("-PrequireNativeLibraries=true")
+    fi
+    (cd "${ROOT_DIR}/android" && ./gradlew "${gradle_args[@]}" --console=plain)
 
     if [ ! -f "${apk_path}" ]; then
         die "Android build finished but the APK was not found at ${apk_path}."

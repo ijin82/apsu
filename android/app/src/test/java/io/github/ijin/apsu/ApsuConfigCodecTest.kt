@@ -170,6 +170,26 @@ class ApsuConfigCodecTest {
         }
     }
 
+    @Test
+    fun createDefaultConfigEscapesServerAndFolderNames() {
+        for (name in listOf("He\"llo\\World", "📱 Phone", "\u0647\u0627\u062a\u0641")) {
+            val jsonText = ApsuConfigCodec.createDefaultConfig(
+                serverName = name,
+                port = 8484,
+                folder = SharedFolder("downloads", "Down\"loads\\", "/storage/emulated/0/Download")
+            )
+
+            val json = JSONObject(jsonText)
+            assertEquals(name, json.getString("server_name"))
+            assertEquals(8484, json.getInt("port"))
+            val parsed = ApsuConfigCodec.parse(jsonText, "Default", "Folder", "Unknown PC")
+            assertNotNull(parsed)
+            assertEquals(name, parsed!!.serverName)
+            assertEquals("Down\"loads\\", parsed.folders[0].name)
+            assertTrue(parsed.folders[0].isSync.not())
+        }
+    }
+
     companion object {
         private const val CURRENT_CONFIG = """
             {

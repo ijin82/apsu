@@ -55,8 +55,8 @@ Updated after Iterations 1–6, 8–23:
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
 | `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `internal/jniunicode`, `cmd/server` | total 86.5%; auth 94.4%, server 87.4%, storage 90.3%, discovery 95.8%, jniunicode 100.0%, cmd/server 26.2% |
-| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 75.0%; client 86.6%, dbus 55.4%, discovery 65.4%, keyring 79.9%, mount 91.8%, sync 84.4%, cmd/apsu 33.3% |
-| `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest` (23 JVM tests) | JaCoCo line coverage 13.6% overall (UI/Service untested); floor 10% |
+| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 74.9%; client 86.6%, dbus 55.3%, discovery 65.4%, keyring 79.4%, mount 91.8%, sync 84.4%, cmd/apsu 33.3% |
+| `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest`, `ApsuStateLoaderTest` (29 JVM tests) | JaCoCo line coverage 17.1% overall (UI/Service mostly untested); floor 10% |
 | `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests with coverage | `helpers.test.mjs` (13 Node tests) | lines 98.20%, branches 88.39%, functions 97.44% |
 | `scripts/` | Bash; shellcheck; Bats | 6 Bats tests + shellcheck | n/a |
 
@@ -178,7 +178,7 @@ Coordination notes:
 - [x] **Iteration 21** — Session and local-path safety (manual verification pending).
 - [x] **Iteration 22** — Core durability, consistency, and cleanup (manual verification pending).
 - [x] **Iteration 23** — CLI/daemon correctness (manual verification pending).
-- [ ] **Iteration 24** — Android background reliability.
+- [ ] **Iteration 24** — Android background reliability (implemented except `AND-11`; blocked by D3).
 - [ ] **Iteration 25** — GNOME lifecycle and cleanup.
 - [ ] **Iteration 26** — Contracts, localization, and structured UI.
 - [ ] **Iteration 27** — Repository hygiene and verification closure.
@@ -910,8 +910,8 @@ Corrections applied while consolidating:
   `setOnlyAlertOnce`); de-duplicating unchanged notification updates remains open.
 - `HYG-7` is a duplicate of `SEC-8` and is not scheduled separately.
 
-Current review status: **77 records** — 37 open, 37 implemented (manual verification
-pending), 1 partially addressed (`AND-4`), 1 resolved (`HYG-3`), and 1 duplicate
+Current review status: **77 records** — 27 open, 48 implemented (manual verification
+pending), 0 partially addressed, 1 resolved (`HYG-3`), and 1 duplicate
 (`HYG-7`).
 
 ### Decision gates
@@ -1129,34 +1129,57 @@ control was added for the override.
 
 ---
 
-## Iteration 24 — Android Background Reliability (Planned; `AND-11` blocked by D3)
+## Iteration 24 — Android Background Reliability (Implemented except `AND-11`; blocked by D3)
 
 **Goal:** remove main-thread blocking, service leaks, notification noise, and
 config/port assumptions from the Android app.
 
-- [ ] `AND-1` — move status/session/history/config I/O and JNI calls off the main
+- [x] `AND-1` — move status/session/history/config I/O and JNI calls off the main
   thread with a state holder/IO dispatcher.
-- [ ] `AND-2` — cancel the service scope and prevent lock re-acquisition after
+- [x] `AND-2` — cancel the service scope and prevent lock re-acquisition after
   stop.
-- [ ] `AND-3` — make `stop()` use a correct foreground/stop-service lifecycle.
-- [ ] `AND-4` — notify only when the rendered notification changes; preserve the
+- [x] `AND-3` — make `stop()` use a correct foreground/stop-service lifecycle.
+- [x] `AND-4` — notify only when the rendered notification changes; preserve the
   silent channel from Iteration 17.
-- [ ] `AND-5` — re-localize the notification channel when the app language changes.
-- [ ] `AND-6` — catch native-loading `Error`s and show a localized engine-unavailable
+- [x] `AND-5` — re-localize the notification channel when the app language changes.
+- [x] `AND-6` — catch native-loading `Error`s and show a localized engine-unavailable
   state.
-- [ ] `AND-7` — use the runtime port/URL from status and string resources.
-- [ ] `AND-8` — build default config JSON with a real JSON encoder.
-- [ ] `AND-10` — make the SAF storage model honest and handle SD-card/non-primary
+- [x] `AND-7` — use the runtime port/URL from status and string resources.
+- [x] `AND-8` — build default config JSON with a real JSON encoder.
+- [x] `AND-10` — make the SAF storage model honest and handle SD-card/non-primary
   volumes according to the chosen model.
 - [ ] `AND-11` — review the `targetSdk`/foreground-service type policy and test
   long-running sessions on Android 14/15 after D3.
-- [ ] `AND-12` — remove dead resources/imports and add localized content
+- [x] `AND-12` — remove dead resources/imports and add localized content
   descriptions.
-- [ ] `AND-13` — add `android:localeConfig` while keeping the in-app language
+- [x] `AND-13` — add `android:localeConfig` while keeping the in-app language
   switcher.
 
 **Verification:** extracted pure-logic tests, config/port/notification tests, JNI
 error-state tests, and `MANUAL_TESTS.md` → Review Iteration 24.
+
+**Notes:** status, sync-session, history, config, and JNI work in the Compose UI
+now runs through `ApsuStateLoader` on an injected IO dispatcher; the polling loop
+refreshes a single snapshot. The foreground service cancels its scope on destroy,
+guards network callbacks with a testable lifecycle state, uses `stopService` for
+UI-initiated teardown, promotes before handling an explicit stop intent, and
+updates the notification only when the rendered text changes. The channel is
+recreated when the stored app language changes. Native calls are wrapped by
+`ApsuNative`, missing libraries produce a localized engine-unavailable state and
+ABI, and the Gradle build warns when `libapsuserver.so` is absent (release
+packaging fails via `-PrequireNativeLibraries=true`). The status URL and loopback
+keep-alive use the runtime port, first-run config uses the JSON codec, dead
+colors/themes and unused imports were removed, semantic icons have localized
+descriptions, and `android:localeConfig` now advertises EN/RU while the in-app
+switcher remains. For `AND-10` the chosen model is explicit: SAF is only a folder
+picker, URI grants are not persisted, and access depends on
+`MANAGE_EXTERNAL_STORAGE`; non-primary volumes map to `/storage/<volume-id>` and
+require that permission.
+
+**Blocked:** `AND-11` remains open pending decision D3 (`targetSdk` 35 and
+foreground-service type policy). The manifest still declares
+`dataSync|connectedDevice` as before; no Android 14/15 overnight validation was
+performed in this environment.
 
 ---
 

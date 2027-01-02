@@ -24,6 +24,20 @@ data class ApsuConfig(
 )
 
 object ApsuConfigCodec {
+    fun createDefaultConfig(
+        serverName: String,
+        port: Int,
+        folder: SharedFolder
+    ): String {
+        val json = JSONObject().apply {
+            put("server_name", serverName)
+            put("port", port)
+            put("folders", JSONArray().apply { put(folderToJson(folder)) })
+            put("trusted_devices", JSONObject())
+        }
+        return json.toString(2)
+    }
+
     fun parse(
         jsonText: String?,
         defaultServerName: String,
@@ -86,13 +100,7 @@ object ApsuConfigCodec {
         val json = if (jsonText == null) JSONObject() else JSONObject(jsonText)
         val folderArray = JSONArray()
         for (folder in folders) {
-            val item = JSONObject().apply {
-                put("id", folder.id)
-                put("name", folder.name)
-                put("path", folder.path)
-                put("is_sync", folder.isSync)
-            }
-            folderArray.put(item)
+            folderArray.put(folderToJson(folder))
         }
         json.put("folders", folderArray)
         json.put("server_name", serverName)
@@ -114,5 +122,12 @@ object ApsuConfigCodec {
         devices.remove(token)
         json.put("trusted_devices", devices)
         return json.toString(2)
+    }
+
+    private fun folderToJson(folder: SharedFolder): JSONObject = JSONObject().apply {
+        put("id", folder.id)
+        put("name", folder.name)
+        put("path", folder.path)
+        put("is_sync", folder.isSync)
     }
 }

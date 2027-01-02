@@ -39,7 +39,7 @@ The project is a monorepo with four runtime components plus build/install script
 |---|---|---|
 | `core/` | Go | WebDAV engine, virtual file system, PIN pairing, token auth, TLS, mDNS broadcaster, config storage, and the JNI bridge (`jni_bridge.go`) compiled into `libapsuserver.so` for Android. |
 | `cli/` | Go | `apsu` command-line client and the `org.apsu.Daemon` D-Bus user service: discovery, pairing, GVfs mounting, sync engine, keyring-backed client config, systemd user-service management. |
-| `android/` | Kotlin + Jetpack Compose | Native Android app: Compose UI, foreground `ApsuService`, SAF folder selection, JNI calls through `ApsuBridge`, localized resources. |
+| `android/` | Kotlin + Jetpack Compose | Native Android app: Compose UI, foreground `ApsuService`, SAF-based folder picker (path access under `MANAGE_EXTERNAL_STORAGE`), JNI calls through `ApsuNative`/`ApsuBridge`, localized resources. |
 | `gnome-extension/` | JavaScript (GJS) | GNOME Shell 45–48 extension: top-bar indicator, Quick Settings toggle, discovery/status polling, PIN and sync-settings dialogs, D-Bus calls to the daemon. |
 | `scripts/` | Bash | Native core cross-build, release packaging, GNOME extension packaging, selective component build/install, and Linux installation. |
 
@@ -99,6 +99,11 @@ Rules:
   code rather than embedding logic inside composables.
 - Use Android string resources for all user-visible text and keep all locale files
   in sync.
+- The Android folder picker is a SAF-based path picker only: it converts the
+  selected tree document ID to a filesystem path and does not persist or use SAF
+  URI permissions for file I/O. Shared-folder access depends on
+  `MANAGE_EXTERNAL_STORAGE`; do not describe the picker grant as the access
+  mechanism.
 - Never block the main thread with file or network I/O.
 
 ### JavaScript (`gnome-extension/`)

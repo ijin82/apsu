@@ -18,6 +18,7 @@
     <string name="server_stopped">Сервер: Остановлен</string>
     <string name="server_device_name">Имя устройства: %1$s</string>
     <string name="server_wifi_ip">Wi-Fi: %1$s</string>
+    <string name="server_url">http://%1$s:%2$d</string>
     <string name="server_start">Запустить</string>
     <string name="server_stop">Остановить</string>
     <string name="server_pair_pc">PIN</string>
@@ -84,6 +85,10 @@
     <string name="settings_version_label">Версия</string>
     <string name="btn_close">Закрыть</string>
 
+    <!-- Native Engine -->
+    <string name="engine_unavailable_title">Собственный движок недоступен</string>
+    <string name="engine_unavailable_desc">Не удалось загрузить собственный движок Apsu для архитектуры %1$s. Переустановите приложение или установите сборку, которая содержит эту архитектуру процессора.</string>
+
     <!-- Service Notifications -->
     <string name="notification_channel_name">Служба обмена файлами Apsu</string>
     <string name="notification_channel_desc">Поддерживает файловый сервер Apsu активным в фоновом режиме</string>
@@ -105,4 +110,8 @@
     <string name="paired_devices_revoke_confirm_title">Отозвать доступ?</string>
     <string name="paired_devices_revoke_confirm_msg">Вы уверены, что хотите отозвать доступ для %1$s? Этот компьютер больше не сможет подключаться и синхронизировать файлы.</string>
     <string name="paired_devices_last_used">Был в сети: %1$s</string>
+
+    <!-- Content Descriptions -->
+    <string name="cd_folder_icon">Общая папка</string>
+    <string name="cd_paired_computer_icon">Сопряжённый компьютер</string>
 </resources>

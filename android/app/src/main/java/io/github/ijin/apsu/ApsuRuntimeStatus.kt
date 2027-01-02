@@ -9,6 +9,8 @@ data class ApsuRuntimeStatus(
     val lastClientActivity: String
 ) {
     companion object {
+        const val DEFAULT_PORT = 8484
+
         fun parse(jsonText: String?): ApsuRuntimeStatus? {
             if (jsonText == null) {
                 return null

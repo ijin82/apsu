@@ -1,0 +1,146 @@
+package io.github.ijin.apsu
+
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.Executors
+
+class ApsuStateLoaderTest {
+
+    @Test
+    fun loadRunsNativeAndConfigIoOnInjectedDispatcher() {
+        val configFile = File(Files.createTempDirectory("apsu-state-test").toFile(), "apsu_config.json")
+        val callerThread = Thread.currentThread().name
+        val calls = mutableListOf<String>()
+        val executor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "apsu-io-test")
+        }
+        val dispatcher = executor.asCoroutineDispatcher()
+        try {
+            val native = FakeNative(
+                onCall = { calls.add("native:" + Thread.currentThread().name) }
+            )
+            val store = ApsuConfigStore(
+                configFile = configFile,
+                defaultServerName = "Default Phone",
+                defaultFolderName = "Folder",
+                defaultDeviceName = "Unknown PC",
+                defaultPort = 8484,
+                defaultFolder = SharedFolder("downloads", "Download", "/storage/emulated/0/Download")
+            )
+            val loader = ApsuStateLoader(
+                native = native,
+                configStore = store,
+                wifiIpProvider = {
+                    calls.add("wifi:" + Thread.currentThread().name)
+                    "192.0.2.5"
+                },
+                ioDispatcher = dispatcher
+            )
+
+            val snapshot = runBlocking { loader.load() }
+
+            assertTrue(snapshot.running)
+            assertEquals(8484, snapshot.port)
+            assertTrue(snapshot.clientConnected)
+            assertEquals("2026-01-02T03:04:05Z", snapshot.lastClientActivity)
+            assertEquals("192.0.2.5", snapshot.wifiIp)
+            assertEquals("Test Phone", snapshot.syncSession?.deviceName)
+            assertEquals("Default Phone", snapshot.config?.serverName)
+            assertTrue(snapshot.engine.available)
+            assertTrue(configFile.exists())
+            assertTrue(calls.isNotEmpty())
+            assertFalse(calls.any { it.contains(callerThread) })
+            assertTrue(calls.toString(), calls.all { it.contains("apsu-io-test") })
+        } finally {
+            dispatcher.close()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun loadFallsBackToRuntimePortAndReportsUnavailableEngine() {
+        val configFile = File(Files.createTempDirectory("apsu-state-test").toFile(), "apsu_config.json")
+        val loader = ApsuStateLoader(
+            native = FakeNative(
+                statusJSON = """{"running":false}""",
+                engine = ApsuEngineState(false, "armeabi-v7a", "missing library")
+            ),
+            configStore = ApsuConfigStore(
+                configFile,
+                "Default Phone",
+                "Folder",
+                "Unknown PC",
+                8484,
+                SharedFolder("downloads", "Download", "/storage/emulated/0/Download")
+            ),
+            wifiIpProvider = { "127.0.0.1" }
+        )
+
+        val snapshot = runBlocking { loader.load() }
+
+        assertFalse(snapshot.running)
+        assertEquals(ApsuRuntimeStatus.DEFAULT_PORT, snapshot.port)
+        assertFalse(snapshot.engine.available)
+        assertEquals("armeabi-v7a", snapshot.engine.abi)
+    }
+
+    @Test
+    fun notificationTrackerSuppressesUnchangedContent() {
+        val tracker = NotificationUpdateTracker()
+        assertTrue(tracker.shouldUpdate("Sync 10%"))
+        assertFalse(tracker.shouldUpdate("Sync 10%"))
+        assertTrue(tracker.shouldUpdate("Sync 20%"))
+        tracker.prime("Idle")
+        assertFalse(tracker.shouldUpdate("Idle"))
+    }
+
+    @Test
+    fun serviceStateRejectsNetworkChangesAfterStop() {
+        val state = ApsuServiceState()
+        assertFalse(state.canHandleNetworkChange())
+        state.markStarted()
+        assertTrue(state.canHandleNetworkChange())
+        state.markStopped()
+        assertFalse(state.canHandleNetworkChange())
+    }
+
+    @Test
+    fun engineStateMapsLoadFailure() {
+        val loaded = ApsuEngineState.fromLoadResult(true, "arm64-v8a", null)
+        assertTrue(loaded.available)
+        assertEquals("arm64-v8a", loaded.abi)
+
+        val failed = ApsuEngineState.fromLoadResult(false, "x86_64", "missing library")
+        assertFalse(failed.available)
+        assertEquals("x86_64", failed.abi)
+        assertEquals("missing library", failed.error)
+    }
+
+    private class FakeNative(
+        private val statusJSON: String? =
+            """{"running":true,"port":8484,"client_connected":true,"last_client_activity":"2026-01-02T03:04:05Z"}""",
+        private val sessionJSON: String? =
+            """{"id":"s1","device_name":"Test Phone","status":"completed","created":1}""",
+        private val engine: ApsuEngineState = ApsuEngineState(true, "arm64-v8a"),
+        private val onCall: () -> Unit = {}
+    ) : ApsuNativeApi {
+        override fun engineState(): ApsuEngineState = engine.also { onCall() }
+        override fun initEngine(configDir: String): Boolean = true.also { onCall() }
+        override fun startServer(): Boolean = true.also { onCall() }
+        override fun stopServer() = onCall()
+        override fun isServerRunning(): Boolean = false.also { onCall() }
+        override fun getStatusJSON(): String? = statusJSON.also { onCall() }
+        override fun getSyncSessionJSON(): String? = sessionJSON.also { onCall() }
+        override fun getSyncHistoryJSON(): String? = "[]".also { onCall() }
+        override fun clearSyncHistory(): Boolean = true.also { onCall() }
+        override fun refreshDiscovery(): Boolean = true.also { onCall() }
+        override fun generatePIN(): String? = "123456".also { onCall() }
+        override fun revokeDevice(token: String): Boolean = true.also { onCall() }
+    }
+}

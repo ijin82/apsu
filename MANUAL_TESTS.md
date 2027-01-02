@@ -470,13 +470,19 @@ upgrade behavior.
 - [ ] Repeat the BUG-5 screen-off test and verify the notification updates only
   when its content changes. Switch the app language EN→RU and confirm the channel
   label follows.
-- [ ] Install a build without the native ABI library; the app must show a readable
-  localized "engine unavailable" state instead of crashing.
+- [ ] Verify the native-library guard: building a debug APK without
+  `libapsuserver.so` must emit a warning, and release packaging must fail. Then
+  install an ABI-stripped APK made by bypassing the guard; the app must show the
+  readable localized "engine unavailable" state instead of crashing.
 - [ ] Set a device name containing quotes/backslashes, confirm the first-run config
   is valid JSON, and verify the status URL uses the runtime port.
-- [ ] Test an SD-card/non-primary SAF folder across reboot, an 8-hour screen-off
-  session on Android 14/15, content descriptions with TalkBack, and the system
-  per-app language setting.
+- [ ] Test an SD-card/non-primary SAF folder across reboot. Confirm access
+  follows the All files access permission rather than a persisted SAF URI grant:
+  with the permission revoked, the app shows the storage card and the folder is
+  not accessible; with it granted, sharing and sync work after reboot.
+- [ ] Run an 8-hour screen-off session on Android 14/15, check content descriptions
+  with TalkBack, and switch the language through Android's per-app language
+  setting (not only the in-app switcher); the in-app switcher must remain present.
 
 ### Review Iteration 25 — GNOME Lifecycle and Cleanup
 - [ ] Restart `apsu.service` five times while the menu is open. There must be no

@@ -32,20 +32,16 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
-import java.net.URL
 import java.util.Locale
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import android.content.res.Configuration
@@ -106,8 +102,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        ensureDefaultDownloadFolder()
 
         val prefs = getSharedPreferences("apsu_prefs", Context.MODE_PRIVATE)
         val savedLangCode = prefs.getString("app_language", AppLanguage.EN.code) ?: AppLanguage.EN.code
@@ -231,30 +225,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun ensureDefaultDownloadFolder() {
-        val configFile = File(filesDir, "apsu_config.json")
-        if (!configFile.exists()) {
-            val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val downloadPath = downloadDir.absolutePath
-            val defaultFolderName = getString(R.string.folders_default_download_name)
-            val defaultJson = """
-            {
-                "server_name": "${Build.MODEL}",
-                "port": 8484,
-                "folders": [
-                    {
-                        "id": "downloads",
-                        "name": "$defaultFolderName",
-                        "path": "$downloadPath"
-                    }
-                ],
-                "trusted_devices": {}
-            }
-            """.trimIndent()
-            configFile.writeText(defaultJson)
-        }
-    }
-
     private fun getDeviceIpAddress(): String {
         try {
             val interfaces = NetworkInterface.getNetworkInterfaces()
@@ -291,11 +261,19 @@ fun ApsuMainScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val foldersUnknownName = stringResource(R.string.folders_unknown_name)
+    val pairedDevicesUnknownName = stringResource(R.string.paired_devices_unknown_name)
+    val foldersDefaultDownloadName = stringResource(R.string.folders_default_download_name)
+    val foldersDefaultName = stringResource(R.string.folders_default_name)
+    val rootStorageError = stringResource(R.string.dialog_root_storage_error)
 
-    var isRunning by remember { mutableStateOf(ApsuService.isRunning) }
-    var currentIp by remember { mutableStateOf(getWifiIp()) }
+    var isRunning by remember { mutableStateOf(false) }
+    var currentIp by remember { mutableStateOf("") }
+    var serverPort by remember { mutableStateOf(ApsuRuntimeStatus.DEFAULT_PORT) }
     var clientConnected by remember { mutableStateOf(false) }
     var lastClientActivity by remember { mutableStateOf("") }
+    var engineAvailable by remember { mutableStateOf(true) }
+    var engineAbi by remember { mutableStateOf(Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown") }
     var syncSession by remember { mutableStateOf<ApsuSyncSession?>(null) }
     var syncHistory by remember { mutableStateOf<List<ApsuSyncSession>>(emptyList()) }
     var showHistoryDialog by remember { mutableStateOf(false) }
@@ -330,76 +308,69 @@ fun ApsuMainScreen(
     var newFolderPath by remember { mutableStateOf("") }
     var newFolderIsSync by remember { mutableStateOf(false) }
 
-    // Helper to read config (folders, server_name, trusted_devices)
-    fun readConfig() {
-        try {
-            if (configFile.exists()) {
-                val config = ApsuConfigCodec.parse(
-                    jsonText = configFile.readText(),
-                    defaultServerName = Build.MODEL,
-                    defaultFolderName = context.getString(R.string.folders_unknown_name),
-                    defaultDeviceName = context.getString(R.string.paired_devices_unknown_name)
-                ) ?: return
-                config.serverName?.let { deviceName = it }
-                folders = config.folders
-                trustedDevices = config.trustedDevices
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+    val defaultDownloadPath = remember {
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath
+    }
+    val configStore = remember(foldersUnknownName, pairedDevicesUnknownName, foldersDefaultDownloadName) {
+        ApsuConfigStore(
+            configFile = configFile,
+            defaultServerName = Build.MODEL,
+            defaultFolderName = foldersUnknownName,
+            defaultDeviceName = pairedDevicesUnknownName,
+            defaultPort = ApsuRuntimeStatus.DEFAULT_PORT,
+            defaultFolder = SharedFolder(
+                id = "downloads",
+                name = foldersDefaultDownloadName,
+                path = defaultDownloadPath
+            )
+        )
+    }
+    val stateLoader = remember {
+        ApsuStateLoader(
+            native = ApsuNative,
+            configStore = configStore,
+            wifiIpProvider = { getWifiIp() }
+        )
     }
 
-    // Helper to revoke a trusted device
+    fun applyConfig(config: ApsuConfigSnapshot?) {
+        config ?: return
+        config.serverName?.let { deviceName = it }
+        folders = config.folders
+        trustedDevices = config.trustedDevices
+    }
+
+    fun applySnapshot(snapshot: ApsuSnapshot) {
+        isRunning = snapshot.running
+        serverPort = snapshot.port
+        currentIp = snapshot.wifiIp
+        clientConnected = snapshot.clientConnected
+        lastClientActivity = snapshot.lastClientActivity
+        syncSession = snapshot.syncSession
+        engineAvailable = snapshot.engine.available
+        engineAbi = snapshot.engine.abi
+        applyConfig(snapshot.config)
+    }
+
+    // Revoke a trusted device on the native side and in the config file.
     fun revokeDevice(item: TrustedDeviceItem) {
-        try {
-            try {
-                ApsuBridge.revokeDevice(item.token)
-            } catch (ignored: Exception) {}
-
-            if (configFile.exists()) {
-                val updated = ApsuConfigCodec.removeTrustedDevice(configFile.readText(), item.token)
-                if (updated != null) {
-                    configFile.writeText(updated)
-                }
-            }
-            trustedDevices = trustedDevices.filter { it.token != item.token }
-        } catch (e: Exception) {
-            e.printStackTrace()
+        coroutineScope.launch {
+            applyConfig(stateLoader.revokeDevice(item.token))
         }
     }
 
-    // Helper to save folders directly to config file
+    // Save folders through the IO dispatcher.
     fun saveFoldersToConfig(newList: List<SharedFolder>) {
-        try {
-            val updated = ApsuConfigCodec.updateFolders(
-                jsonText = if (configFile.exists()) configFile.readText() else null,
-                folders = newList,
-                serverName = deviceName
-            )
-            configFile.writeText(updated)
-            folders = newList
-        } catch (e: Exception) {
-            e.printStackTrace()
+        coroutineScope.launch {
+            stateLoader.saveFolders(newList, deviceName)?.let { applyConfig(it) }
         }
     }
 
-    // Helper to save device name
+    // Save the device name through the IO dispatcher.
     fun saveDeviceNameToConfig(newName: String) {
-        try {
-            val updated = ApsuConfigCodec.updateDeviceName(
-                jsonText = if (configFile.exists()) configFile.readText() else null,
-                name = newName
-            )
-            configFile.writeText(updated)
-            deviceName = newName
-        } catch (e: Exception) {
-            e.printStackTrace()
+        coroutineScope.launch {
+            applyConfig(stateLoader.saveDeviceName(newName))
         }
-    }
-
-    // Initial load
-    LaunchedEffect(Unit) {
-        readConfig()
     }
 
     // System folder picker launcher
@@ -407,14 +378,16 @@ fun ApsuMainScreen(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri: Uri? ->
         if (uri != null) {
-            // Convert tree URI to filesystem path
+            // SAF is a folder picker only. Shared-folder access later uses the
+            // filesystem path under MANAGE_EXTERNAL_STORAGE; the URI grant is
+            // intentionally not persisted.
             val docId = DocumentsContract.getTreeDocumentId(uri)
             val path = FolderPolicy.pathFromDocumentId(docId)
             newFolderPath = path
             if (newFolderName.isBlank()) {
                 newFolderName = FolderPolicy.defaultNameForPath(
                     path,
-                    context.getString(R.string.folders_default_name)
+                    foldersDefaultName
                 )
             }
             showAddDialog = true
@@ -431,31 +404,7 @@ fun ApsuMainScreen(
                 val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
                 isIgnoringBatteryOptimizations = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true
             }
-            currentIp = getWifiIp()
-            val runtimeStatus = ApsuRuntimeStatus.parse(
-                try {
-                    ApsuBridge.getStatusJSON()
-                } catch (e: Exception) {
-                    null
-                }
-            )
-            if (runtimeStatus != null) {
-                isRunning = runtimeStatus.running
-                clientConnected = runtimeStatus.clientConnected
-                lastClientActivity = runtimeStatus.lastClientActivity
-            } else {
-                isRunning = ApsuService.isRunning
-                clientConnected = false
-                lastClientActivity = ""
-            }
-            syncSession = ApsuSyncSession.parse(
-                try {
-                    ApsuBridge.getSyncSessionJSON()
-                } catch (e: Exception) {
-                    null
-                }
-            )
-            readConfig()
+            applySnapshot(stateLoader.load())
             delay(2000)
         }
     }
@@ -498,7 +447,7 @@ fun ApsuMainScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     Icons.Default.Warning,
-                                    contentDescription = null,
+                                    contentDescription = stringResource(R.string.perm_storage_title),
                                     tint = MaterialTheme.colorScheme.onErrorContainer
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -540,7 +489,7 @@ fun ApsuMainScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     Icons.Default.Info,
-                                    contentDescription = null,
+                                    contentDescription = stringResource(R.string.perm_battery_title),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -562,6 +511,38 @@ fun ApsuMainScreen(
                             ) {
                                 Text(stringResource(R.string.perm_battery_button))
                             }
+                        }
+                    }
+                }
+            }
+
+            // 1.2 Native engine availability Card
+            if (!engineAvailable) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.Warning,
+                                    contentDescription = stringResource(R.string.engine_unavailable_title),
+                                    tint = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    stringResource(R.string.engine_unavailable_title),
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                stringResource(R.string.engine_unavailable_desc, engineAbi),
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
                         }
                     }
                 }
@@ -601,7 +582,11 @@ fun ApsuMainScreen(
 
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = if (isRunning) "http://$currentIp:8484" else stringResource(R.string.server_wifi_ip, currentIp),
+                            text = if (isRunning) {
+                                stringResource(R.string.server_url, currentIp, serverPort)
+                            } else {
+                                stringResource(R.string.server_wifi_ip, currentIp)
+                            },
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 14.sp
                         )
@@ -632,6 +617,7 @@ fun ApsuMainScreen(
                                     if (isRunning) onStopServer() else onStartServer()
                                     isRunning = !isRunning
                                 },
+                                enabled = isRunning || engineAvailable,
                                 modifier = Modifier.weight(1f),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = if (isRunning) Color(0xFFE74C3C) else MaterialTheme.colorScheme.primary,
@@ -645,13 +631,11 @@ fun ApsuMainScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 OutlinedButton(
                                     onClick = {
-                                        val pin = try {
-                                            ApsuBridge.generatePIN()
-                                        } catch (e: Exception) {
-                                            null
-                                        }
-                                        if (!pin.isNullOrEmpty()) {
-                                            pairPin = pin
+                                        coroutineScope.launch {
+                                            val pin = stateLoader.generatePin()
+                                            if (!pin.isNullOrEmpty()) {
+                                                pairPin = pin
+                                            }
                                         }
                                     }
                                 ) {
@@ -793,14 +777,10 @@ fun ApsuMainScreen(
             item {
                 OutlinedButton(
                     onClick = {
-                        syncHistory = ApsuSyncSession.parseList(
-                            try {
-                                ApsuBridge.getSyncHistoryJSON()
-                            } catch (e: Exception) {
-                                null
-                            }
-                        )
-                        showHistoryDialog = true
+                        coroutineScope.launch {
+                            syncHistory = stateLoader.loadHistory()
+                            showHistoryDialog = true
+                        }
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -829,7 +809,11 @@ fun ApsuMainScreen(
                         },
                         enabled = !isRunning
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = stringResource(R.string.folders_add_btn),
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(stringResource(R.string.folders_add_btn))
                     }
@@ -859,7 +843,7 @@ fun ApsuMainScreen(
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_folder),
-                                contentDescription = null,
+                                contentDescription = stringResource(R.string.cd_folder_icon),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Spacer(modifier = Modifier.width(12.dp))
@@ -951,7 +935,7 @@ fun ApsuMainScreen(
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_laptop),
-                                contentDescription = null,
+                                contentDescription = stringResource(R.string.cd_paired_computer_icon),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(24.dp)
                             )
@@ -1075,17 +1059,9 @@ fun ApsuMainScreen(
                 if (syncHistory.any { it.status != "active" }) {
                     TextButton(
                         onClick = {
-                            try {
-                                ApsuBridge.clearSyncHistory()
-                            } catch (e: Exception) {
+                            coroutineScope.launch {
+                                syncHistory = stateLoader.clearHistory()
                             }
-                            syncHistory = ApsuSyncSession.parseList(
-                                try {
-                                    ApsuBridge.getSyncHistoryJSON()
-                                } catch (e: Exception) {
-                                    null
-                                }
-                            )
                         }
                     ) {
                         Text(stringResource(R.string.sync_history_clear))
@@ -1194,13 +1170,13 @@ fun ApsuMainScreen(
                     onClick = {
                         val trimmedPath = newFolderPath.trim().trimEnd('/')
                         if (newFolderIsSync && FolderPolicy.isRootStoragePath(trimmedPath)) {
-                            Toast.makeText(context, context.getString(R.string.dialog_root_storage_error), Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, rootStorageError, Toast.LENGTH_LONG).show()
                             return@Button
                         }
                         val name = FolderPolicy.resolveName(
                             newFolderName,
                             newFolderPath,
-                            context.getString(R.string.folders_default_name)
+                            foldersDefaultName
                         )
                         val id = System.currentTimeMillis().toString()
                         val newFolder = SharedFolder(id = id, name = name, path = newFolderPath, isSync = newFolderIsSync)
@@ -1235,7 +1211,11 @@ fun ApsuMainScreen(
             onDismissRequest = { showSettingsDialog = false },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(
+                        Icons.Default.Settings,
+                        contentDescription = stringResource(R.string.settings_title),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(stringResource(R.string.settings_title), fontWeight = FontWeight.Bold)
                 }

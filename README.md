@@ -33,7 +33,7 @@ The project is structured as a monorepo containing:
 2. **`android/` — Native Android Application (Kotlin + Jetpack Compose)**
    - Built with Material 3 and Jetpack Compose.
    - Android 14+ compatible with `ForegroundService` support to keep the server alive in background.
-   - Granular folder selection via Android Storage Access Framework (SAF).
+   - Folder selection via the Android Storage Access Framework picker; file access itself uses the All files access permission.
    - Direct JNI bindings (`ApsuBridge`) calling into the Go engine.
    - Multi-language support with on-the-fly switching (English and Russian).
 
@@ -105,6 +105,19 @@ cd android
 ./gradlew assembleRelease
 ```
 Debug output is generated at `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+### Android Storage Model
+The Android folder chooser uses the Storage Access Framework (SAF) only as a
+folder picker: it converts the selected tree's document ID into a filesystem path
+and the Go server later accesses that path directly. Apsu does not persist SAF
+URI permissions and does not perform file I/O through `DocumentsContract`; the
+granted SAF permission is not what keeps shared folders readable. Access depends
+on the `MANAGE_EXTERNAL_STORAGE` ("All files access") permission, which the app
+requests from the storage-permission card. Primary storage maps to
+`/storage/emulated/0`; removable and non-primary volumes map to
+`/storage/<volume-id>/...` and are usable only when the OS grants that same
+permission for the volume. If the OS denies access, the server cannot read or
+sync that folder even if the folder was picked through SAF.
 
 ### 3. Build and Install Selected Components
 

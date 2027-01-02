@@ -93,3 +93,33 @@ dependencies {
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
+
+val verifyNativeLibraries = tasks.register("verifyNativeLibraries") {
+    val jniRoot = layout.projectDirectory.dir("src/main/jniLibs").asFile
+    val failOnMissing = providers.gradleProperty("requireNativeLibraries").orNull?.toBoolean() ?: false
+    doLast {
+        val abiDirs = jniRoot.listFiles()?.filter { it.isDirectory } ?: emptyList()
+        val missing = abiDirs.filter { !File(it, "libapsuserver.so").isFile }
+        if (abiDirs.isEmpty()) {
+            val message = "No native engine ABI directories found under src/main/jniLibs; " +
+                "run scripts/build_android_native.sh before building the APK"
+            if (failOnMissing) {
+                throw IllegalStateException(message)
+            }
+            logger.warn(message)
+            return@doLast
+        }
+        if (missing.isNotEmpty()) {
+            val message = "Missing libapsuserver.so in ABI directories: " +
+                missing.joinToString(", ") { it.name }
+            if (failOnMissing) {
+                throw IllegalStateException(message)
+            }
+            logger.warn(message)
+        }
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn(verifyNativeLibraries)
+}
