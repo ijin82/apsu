@@ -533,13 +533,13 @@ var syncCmd = &cobra.Command{
 			return failCommand("❌ Sync failed: %v\n", err)
 		}
 
-		fmt.Printf("✅ Sync completed: %s\n", summary)
 		if stats.ErrorCount > 0 {
+			fmt.Printf("⚠️ Sync incomplete: %s\n", summary)
 			fmt.Printf("⚠️ %d errors encountered. Check %s for details.\n", stats.ErrorCount, historyPath)
 			return errCommandFailed
-		} else {
-			fmt.Printf("📁 All folders up to date! Log saved to %s\n", historyPath)
 		}
+		fmt.Printf("✅ Sync completed: %s\n", summary)
+		fmt.Printf("📁 All folders up to date! Log saved to %s\n", historyPath)
 		return nil
 	},
 }

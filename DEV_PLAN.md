@@ -186,7 +186,7 @@ Coordination notes:
 - [x] **Iteration 29** — Plan mass deletions and file/directory conflicts before writes (device verification pending).
 - [x] **Iteration 30** — Stop treating user filenames as disposable upload artifacts.
 - [x] **Iteration 31** — Reject ambiguous shared-folder names before routing sync (device verification pending).
-- [ ] **Iteration 32** — Report incomplete sync consistently across clients.
+- [x] **Iteration 32** — Report incomplete sync consistently across clients (live verification pending).
 - [ ] **Iteration 33** — Preserve Android configuration edits when revoking devices.
 - [ ] **Iteration 34** — Clean up Android foreground state on server startup failure.
 - [ ] **Iteration 35** — Bind GNOME sync-history translations to the extension.
@@ -1397,6 +1397,14 @@ Android and the Go config manager reject non-addressable and case-insensitive
 duplicate share names. The server refuses to resolve a name that is already
 ambiguous on disk. The unified suite passed (15 passed, 2 tools unavailable),
 and the ARM64 library and debug APK were rebuilt.
+
+### Iteration 32 — Implemented
+
+Folder-level failures now contribute to the shared error count, including when
+the folder fails before any file operation. The CLI reports an incomplete sync
+with a nonzero exit status, the daemon reports unsuccessful completion, and
+both histories record a warning. The unified suite passed and the desktop CLI
+and daemon were updated.
 
 ---
 

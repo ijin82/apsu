@@ -577,6 +577,16 @@ upgrade behavior.
   folder and try names `music` and `Music/Archive`. Both show a localized
   validation error and leave the dialog open. A unique name saves normally.
 
+## Follow-Up Review — Iteration 32: Sync Outcomes
+
+- [x] **Automated:** `TestSyncPreflightDoesNotModifyRejectedTargets` and
+  `TestSyncDeviceReportsFailedScanInBothHistories` verify a counted folder error,
+  no destructive changes, and warning status in both histories.
+- [ ] Run `apsu sync` against a disposable target with an empty desktop source
+  and files on the phone. The command reports an incomplete sync and exits
+  nonzero; both histories show a warning. Repeat from GNOME and confirm it
+  does not appear as a successful sync.
+
 ---
 
 ## Manual-Only Coverage Matrix (Keep Updated)

@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -428,10 +429,51 @@ func TestSyncPreflightDoesNotModifyRejectedTargets(t *testing.T) {
 			e := NewSyncEngine(nil)
 			e.AllowMassDeletion = tc.allowMassDeletion
 			stats, summary, err := e.SyncDevice("PreflightPhone", ip, port, "token")
-			if err != nil || writes.Load() != 0 || stats.DeletedCount != 0 || !strings.Contains(summary, tc.want) {
+			if err != nil || writes.Load() != 0 || stats.DeletedCount != 0 || stats.ErrorCount != 1 || !strings.Contains(summary, tc.want) {
 				t.Fatalf("writes=%d stats=%+v summary=%q err=%v", writes.Load(), stats, summary, err)
 			}
 		})
+	}
+}
+
+func TestSyncDeviceReportsFailedScanInBothHistories(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := keyring.SetSyncMapping("ScanPhone", "Backup", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	var finishStatus atomic.Value
+	ip, port := syncTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/info":
+			_, _ = w.Write([]byte(`{"name":"ScanPhone","folders":[{"name":"Backup","is_sync":true}]}`))
+		case "/api/sync/session/start", "/api/sync/session/update":
+			_, _ = w.Write([]byte(`{}`))
+		case "/api/sync/session/finish":
+			var update struct {
+				Status string `json:"status"`
+				Errors int    `json:"errors"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&update); err != nil || update.Errors != 1 {
+				t.Errorf("finish errors=%d decode=%v", update.Errors, err)
+			}
+			finishStatus.Store(update.Status)
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	})
+	logPath := filepath.Join(t.TempDir(), "sync_history.log")
+	logger, err := NewSyncLogger(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats, summary, err := NewSyncEngineWithProgress(logger).SyncDevice("ScanPhone", ip, port, "token")
+	if err != nil || stats.ErrorCount != 1 || !strings.Contains(summary, "PROPFIND failed") || finishStatus.Load() != "warning" {
+		t.Fatalf("stats=%+v summary=%q err=%v phone status=%v", stats, summary, err, finishStatus.Load())
+	}
+	history, err := ReadHistory(logPath, 10)
+	if err != nil || len(history) != 1 || history[0].StatusCode != "warning" {
+		t.Fatalf("desktop history=%+v err=%v", history, err)
 	}
 }
 

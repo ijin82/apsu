@@ -267,7 +267,6 @@ func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (
 	mappings := keyring.GetSyncMappings(deviceName)
 
 	var summaries []string
-	hadError := false
 
 	for _, rf := range syncFolders {
 		localPath := mappings[rf.Name]
@@ -321,6 +320,10 @@ func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (
 			progress("", SyncStats{}, true)
 		}
 		stats, folderErr := e.syncSingleFolder(deviceName, ip, port, tlsPort, certFP, token, rf.Name, resolvedLocal, cleanLocal, progress)
+		if folderErr != nil && stats.ErrorCount == 0 {
+			// A rejected plan or failed scan may have no individual operations.
+			stats.ErrorCount++
+		}
 		totalStats.CreatedCount += stats.CreatedCount
 		totalStats.UpdatedCount += stats.UpdatedCount
 		totalStats.DeletedCount += stats.DeletedCount
@@ -329,7 +332,6 @@ func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (
 		totalStats.ProcessedOps += stats.ProcessedOps
 
 		if folderErr != nil {
-			hadError = true
 			summaries = append(summaries, fmt.Sprintf("%s (Error: %v)", rf.Name, folderErr))
 			if progress != nil {
 				progress("", stats, true)
@@ -363,7 +365,7 @@ func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (
 	}
 	if reporter != nil {
 		sessionStatus := "completed"
-		if totalStats.ErrorCount > 0 || hadError {
+		if totalStats.ErrorCount > 0 {
 			sessionStatus = "warning"
 		}
 		reporter.finish(sessionStatus, summaryMsg, "", totalStats)
