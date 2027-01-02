@@ -65,9 +65,14 @@ Using the repository build script:
 ./scripts/package_gnome_extension.sh
 ```
 
+The archive is written to the repository's `dist/` directory by default. An
+optional output directory argument overrides this location. A standalone build
+does not remove other release artifacts.
+
 Or using the official `gnome-extensions` CLI:
 ```bash
-gnome-extensions pack --force --out-dir=.. .
+mkdir -p ../dist
+gnome-extensions pack --force --out-dir=../dist --extra-source=helpers.js --extra-source=org.apsu.Daemon.xml .
 ```
 
 ---

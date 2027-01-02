@@ -11,8 +11,7 @@
 #   android/app/build.gradle.kts and bumped with each Android release.
 # - The GNOME extension version is a monotonic integer (current: 2) in
 #   gnome-extension/metadata.json and is bumped with each extension release.
-# - Tags are v<version>; the bundled artifacts are staged under
-#   release_staging/apsu-v<version>/.
+# - Tags are v<version>; both release archives are written to a fresh dist/.
 #
 set -e
 
@@ -45,10 +44,20 @@ fi
 
 # Strip any leading 'v' for standard formatting, then prefix with 'v' for tags
 CLEAN_VERSION="${VERSION#v}"
+if [[ ! "${CLEAN_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
+    echo "ERROR: Invalid release version: ${VERSION}" >&2
+    exit 1
+fi
 TAG_NAME="v${CLEAN_VERSION}"
 PACKAGE_NAME="apsu-${TAG_NAME}"
 ZIP_NAME="${PACKAGE_NAME}-linux-android.zip"
-STAGING_DIR="${ROOT_DIR}/release_staging/${PACKAGE_NAME}"
+DIST_DIR="${ROOT_DIR}/dist"
+STAGING_DIR="${DIST_DIR}/${PACKAGE_NAME}"
+
+if [ -L "${DIST_DIR}" ]; then
+    echo "ERROR: Refusing to clean a symbolic link: ${DIST_DIR}" >&2
+    exit 1
+fi
 
 echo "=========================================================="
 echo " Packaging Apsu Release ${TAG_NAME}"
@@ -93,10 +102,11 @@ if [ ! -f "${APK_PATH}" ]; then
     exit 1
 fi
 
-# 3. Prepare staging directory
+# 3. Prepare a fresh distribution directory and stage the release
 echo "[3/4] Assembling release payload..."
-rm -rf "${ROOT_DIR}/release_staging"
+rm -rf "${DIST_DIR}"
 mkdir -p "${STAGING_DIR}"
+"${SCRIPT_DIR}/package_gnome_extension.sh" "${DIST_DIR}"
 
 cp "${ROOT_DIR}/cli/apsu" "${STAGING_DIR}/apsu"
 cp "${APK_PATH}" "${STAGING_DIR}/${PACKAGE_NAME}.apk"
@@ -150,15 +160,14 @@ README_EOF
 
 # 4. Generate ZIP archive
 echo "[4/4] Creating ZIP archive: ${ZIP_NAME}..."
-rm -f "${ROOT_DIR}/${ZIP_NAME}"
-(cd "${ROOT_DIR}/release_staging" && zip -q -r "${ROOT_DIR}/${ZIP_NAME}" "${PACKAGE_NAME}")
-rm -rf "${ROOT_DIR}/release_staging"
+(cd "${DIST_DIR}" && zip -q -r "${ZIP_NAME}" "${PACKAGE_NAME}")
+rm -rf "${STAGING_DIR}"
 
 echo ""
 echo "=========================================================="
 echo " SUCCESS: Release package created!"
-echo " Location: ${ROOT_DIR}/${ZIP_NAME}"
-ls -lh "${ROOT_DIR}/${ZIP_NAME}"
+echo " Location: ${DIST_DIR}"
+ls -lh "${DIST_DIR}"/*.zip
 echo "=========================================================="
 echo "Tip: You can tag this release in git with:"
 echo "  git tag -a ${TAG_NAME} -m \"Release ${TAG_NAME}\""

@@ -266,9 +266,14 @@ Android share the release version supplied to `scripts/build_release.sh`; the
 Android `versionCode` and extension integer are monotonic counters that must be
 bumped manually in `android/app/build.gradle.kts` and
 `gnome-extension/metadata.json` for each release. Tags use the `v<version>` form
-(for example `v1.6.0`), and release artifacts are staged under
-`release_staging/apsu-v<version>/`. Do not bump versions as part of a routine
-change; update all three values together only for an explicit release.
+(for example `v1.6.0`). Do not bump versions as part of a routine change;
+update all three values together only for an explicit release.
+
+Build a complete release with `./scripts/build_release.sh 1.6.0`. After the
+binaries and APK build successfully, the script replaces the contents of `dist/`
+with the Linux/Android bundle and the standalone GNOME extension ZIP. The
+directory is ignored by Git. To rebuild only the GNOME extension archive without
+clearing other release files, run `./scripts/package_gnome_extension.sh`.
 
 ## Testing
 

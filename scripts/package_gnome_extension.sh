@@ -5,14 +5,14 @@
 # Usage:
 #   ./scripts/package_gnome_extension.sh [output_dir]
 #
-# If output_dir is omitted, the package is placed in the project root directory.
+# If output_dir is omitted, the package is placed in the project's dist directory.
 #
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 EXT_DIR="${ROOT_DIR}/gnome-extension"
-OUT_DIR="${1:-${ROOT_DIR}}"
+OUT_DIR="${1:-${ROOT_DIR}/dist}"
 
 print_info() {
     echo -e "\033[1;34m[INFO]\033[0m $1"

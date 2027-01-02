@@ -250,7 +250,7 @@ Test on each GNOME Shell version available (target range 45–48).
 
 - [ ] No PIN, bearer token, keyring value, or sensitive config content is printed to
   logs/console or notifications in normal or debug-visible flows.
-- [ ] Release bundle from `scripts/build_release.sh` installs and runs; version
+- [ ] Release bundle from `dist/` produced by `scripts/build_release.sh` installs and runs; version
   strings shown by CLI, Android app, and extension are consistent.
 - [ ] `scripts/install_linux.sh install` deploys CLI, systemd unit, and extension;
   `uninstall` removes them cleanly without removing unrelated user data.

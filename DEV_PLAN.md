@@ -1462,6 +1462,16 @@ is needed to verify the installed extension. The APK was not installed on a phon
 
 ---
 
+## Iteration 38 — Release artifact directory
+
+- [x] Route release archives to ignored `dist/` and replace old artifacts on a
+  complete release build; preserve other files on an extension-only build.
+- [x] Verify packaging with isolated script tests and a full local release build.
+
+The unified runner passed all 17 check groups, including eight Bats tests.
+Both ZIP archives and the signed APK were verified locally. Packaging changes
+only; installed runtime components do not require an update.
+
 ## Backlog / Ideas (Not Yet Scheduled)
 
 No additional unplanned items. The two former backlog entries are now tracked as

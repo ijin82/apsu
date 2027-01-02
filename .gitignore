@@ -48,6 +48,7 @@ output.json
 Thumbs.db
 
 # Release artifacts & packages
+/dist/
 *.zip
 *.shell-extension.zip
 gnome-extension/*.zip
