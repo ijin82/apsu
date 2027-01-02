@@ -21,6 +21,13 @@
 - Prefer turning any repeatable manual check into an automated test in `core/`,
   `cli/`, `android/app/src/test/`, or the GNOME helper test module.
 
+## Verification Log
+
+- 2027-01-02 — TECNO LH6n (Android 14, SDK 34, arm64-v8a), attached via ADB to
+  Linux/GNOME: verified Android server lifecycle, PIN visibility, foreground
+  notification, device-name lock, repeated start/stop, port release, and mDNS
+  discovery/removal.
+
 ---
 
 ## 1. Android Application
@@ -41,17 +48,18 @@
   cover path conversion, default naming and root detection independently of SAF UI.
 
 ### Server Lifecycle and Background Work
-- [ ] Start Server starts the local server, updates the running indicator, and
-  reveals the 6-digit pairing PIN.
-- [ ] Stop Server stops it and the PIN disappears; the device stops appearing in
+- [x] Start Server starts the local server, updates the running indicator, and
+  makes the Pair PC button available; tapping Pair PC reveals the 6-digit pairing
+  PIN.
+- [x] Stop Server stops it and the PIN disappears; the device stops appearing in
   mDNS discovery on the desktop.
-- [ ] Device name cannot be changed while the server is running (or the app clearly
+- [x] Device name cannot be changed while the server is running (or the app clearly
   prevents/guards the change as designed).
-- [ ] Foreground service notification appears while the server runs; stopping the
+- [x] Foreground service notification appears while the server runs; stopping the
   server removes it.
 - [ ] Server survives switching apps and screen lock for an extended period
   (background execution works).
-- [ ] Server can be stopped and restarted repeatedly without a stale state.
+- [x] Server can be stopped and restarted repeatedly without a stale state.
 
 ### Shared Folders and Sync Targets
 - [ ] Add Folder dialog accepts a folder name and path, persists the folder, and
@@ -100,7 +108,7 @@
   folders and trusted devices are preserved.
 - [ ] Revoke a trusted device and verify it disappears from the app and config while
   its token no longer grants WebDAV access.
-- [ ] Start/stop the server and verify JNI and the foreground service still behave
+- [x] Start/stop the server and verify JNI and the foreground service still behave
   after moving config/folder logic into pure Kotlin classes.
 
 ---
@@ -110,11 +118,11 @@
 These checks require the Go core compiled into `libapsuserver.so` and loaded by the
 APK. Run them at least for every produced ABI.
 
-- [ ] `arm64-v8a` APK loads the native library on a physical ARM64 device.
+- [x] `arm64-v8a` APK loads the native library on a physical ARM64 device.
 - [ ] `armeabi-v7a` APK loads the native library on a 32-bit ARM device/emulator
   (when produced).
 - [ ] `x86_64` APK loads the native library on an x86_64 emulator (when produced).
-- [ ] Server announces itself via mDNS and is discoverable by `apsu scan` on the
+- [x] Server announces itself via mDNS and is discoverable by `apsu scan` on the
   same Wi-Fi network.
 - [ ] Pairing over the local network returns a token; PIN expiry and wrong-PIN
   behavior match the documented behavior.
@@ -127,7 +135,7 @@ APK. Run them at least for every produced ABI.
   shared-folder boundary enforcement in local tests.
 - [ ] TLS connection works with the generated/expected certificate and the
   certificate fingerprint shown to the desktop matches.
-- [ ] Server shutdown releases ports and mDNS announcement cleanly; a restart on the
+- [x] Server shutdown releases ports and mDNS announcement cleanly; a restart on the
   same network succeeds.
 
 ### Iteration 2 — Core Coverage Manual-Only Checks
