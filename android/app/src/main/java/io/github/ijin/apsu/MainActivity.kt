@@ -1164,6 +1164,10 @@ fun ApsuMainScreen(
                             newFolderPath,
                             foldersDefaultName
                         )
+                        if (!FolderPolicy.isAvailableShareName(name, folders.map { it.name })) {
+                            Toast.makeText(context, R.string.dialog_share_name_error, Toast.LENGTH_LONG).show()
+                            return@Button
+                        }
                         val id = System.currentTimeMillis().toString()
                         val newFolder = SharedFolder(id = id, name = name, path = newFolderPath, isSync = newFolderIsSync)
                         val updated = folders + newFolder

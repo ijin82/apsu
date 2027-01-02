@@ -33,4 +33,9 @@ object FolderPolicy {
 
     fun resolveName(inputName: String, path: String, fallback: String): String =
         inputName.trim().ifEmpty { defaultNameForPath(path, fallback) }
+
+    fun isAvailableShareName(name: String, existing: Iterable<String>): Boolean =
+        name.isNotBlank() && name == name.trim() && name != "." && name != ".." &&
+            name.none { it == '/' || it == '\\' || it == '\u0000' } &&
+            existing.none { it.equals(name, ignoreCase = true) }
 }

@@ -569,6 +569,14 @@ upgrade behavior.
   verifies that neither a legacy-looking nor a new staging-looking user file
   is deleted for an empty source or when updating the matching file fails.
 
+## Follow-Up Review — Iteration 31: Share Names
+
+- [x] **Automated:** `FolderPolicyTest.rejectsAmbiguousOrInvalidShareNames` and
+  `TestWebDAVRejectsAmbiguousShareNames` verify validation and routing refusal.
+- [ ] On Android, add a share named `Music`, then select a different physical
+  folder and try names `music` and `Music/Archive`. Both show a localized
+  validation error and leave the dialog open. A unique name saves normally.
+
 ---
 
 ## Manual-Only Coverage Matrix (Keep Updated)

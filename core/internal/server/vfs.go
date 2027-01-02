@@ -40,13 +40,21 @@ func splitPath(p string) (string, string) {
 }
 
 func (v *VirtualFS) findFolder(topName string) (storage.SharedFolder, bool) {
+	if !storage.ValidShareName(topName) {
+		return storage.SharedFolder{}, false
+	}
 	cfg := v.store.GetConfig()
+	var match storage.SharedFolder
+	found := false
 	for _, f := range cfg.Folders {
 		if strings.EqualFold(f.Name, topName) {
-			return f, true
+			if found {
+				return storage.SharedFolder{}, false
+			}
+			match, found = f, true
 		}
 	}
-	return storage.SharedFolder{}, false
+	return match, found
 }
 
 // isUnderDir checks whether target is equal to or a subpath of base

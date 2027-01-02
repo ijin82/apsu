@@ -185,7 +185,7 @@ Coordination notes:
 - [x] **Iteration 28** — Make sync file replacement atomic on the receiving server (device verification pending).
 - [x] **Iteration 29** — Plan mass deletions and file/directory conflicts before writes (device verification pending).
 - [x] **Iteration 30** — Stop treating user filenames as disposable upload artifacts.
-- [ ] **Iteration 31** — Reject ambiguous shared-folder names before routing sync.
+- [x] **Iteration 31** — Reject ambiguous shared-folder names before routing sync (device verification pending).
 - [ ] **Iteration 32** — Report incomplete sync consistently across clients.
 - [ ] **Iteration 33** — Preserve Android configuration edits when revoking devices.
 - [ ] **Iteration 34** — Clean up Android foreground state on server startup failure.
@@ -1390,6 +1390,13 @@ receiving server removes only the staging file it opened for its own request.
 `TestSyncDeviceProtectsFilesWithTemporaryLookingNames` verifies both a missing
 and matching desktop file. The unified suite passed (15 passed, 2 tools
 unavailable) and the CLI/daemon were updated locally.
+
+### Iteration 31 — Implemented
+
+Android and the Go config manager reject non-addressable and case-insensitive
+duplicate share names. The server refuses to resolve a name that is already
+ambiguous on disk. The unified suite passed (15 passed, 2 tools unavailable),
+and the ARM64 library and debug APK were rebuilt.
 
 ---
 

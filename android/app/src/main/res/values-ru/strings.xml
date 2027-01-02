@@ -73,6 +73,7 @@
     <string name="dialog_syncable_checkbox">Папка для синхронизации (ПК ➔ Телефон)</string>
     <string name="dialog_sync_target_warning">Это папка для синхронизации. Её содержимое управляется компьютером. Не сохраняйте здесь важные файлы напрямую с телефона, так как они могут быть перезаписаны или удалены при синхронизации.</string>
     <string name="dialog_root_storage_error">Нельзя выбрать всё хранилище как папку синхронизации!</string>
+    <string name="dialog_share_name_error">Выберите уникальное имя папки без косых черт. Имя не может состоять из одной или двух точек.</string>
     <string name="btn_add">Добавить</string>
     <string name="btn_cancel">Отмена</string>
 

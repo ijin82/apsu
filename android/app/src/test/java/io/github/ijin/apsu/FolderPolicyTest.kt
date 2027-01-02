@@ -66,4 +66,13 @@ class FolderPolicyTest {
         assertEquals("Storage", FolderPolicy.resolveName("", "/storage/emulated/0", "Storage"))
         assertEquals("Name", FolderPolicy.resolveName("Name", "/storage/emulated/0", "Storage"))
     }
+
+    @Test
+    fun rejectsAmbiguousOrInvalidShareNames() {
+        val existing = listOf("Music", "\u0414ocs")
+        for (name in listOf("music", "\u0434ocs", "", ".", "..", "a/b", "a\\b", "a\u0000b")) {
+            assertFalse(name, FolderPolicy.isAvailableShareName(name, existing))
+        }
+        assertTrue(FolderPolicy.isAvailableShareName("Music Archive", existing))
+    }
 }

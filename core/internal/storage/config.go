@@ -220,10 +220,19 @@ func (m *Manager) AddFolder(name, folderPath string) (SharedFolder, error) {
 	return m.AddFolderSync(name, folderPath, false)
 }
 
+// ValidShareName reports whether the name is a single addressable DAV segment.
+func ValidShareName(name string) bool {
+	return name != "" && strings.TrimSpace(name) == name && name != "." && name != ".." &&
+		!strings.ContainsAny(name, "/\\\x00")
+}
+
 func (m *Manager) AddFolderSync(name, folderPath string, isSync bool) (SharedFolder, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if !ValidShareName(name) {
+		return SharedFolder{}, fmt.Errorf("invalid shared folder name %q", name)
+	}
 	normalized := NormalizePath(folderPath)
 	if normalized == "" {
 		return SharedFolder{}, fmt.Errorf("invalid empty folder path")
