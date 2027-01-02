@@ -23,6 +23,7 @@ import {
     getSyncEventLabel,
     getSyncStatusLabel,
     isDeviceSyncing,
+    isSuccessfulDbusReply,
     isValidHost,
     isValidPin,
     normalizePort,
@@ -174,7 +175,9 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
         super._init({ styleClass: 'apsu-settings-dialog' });
         this._ext = extension;
         this._targetDev = targetDev;
-        this._entries = {};
+        this._entries = Object.create(null);
+        this._foldersLoaded = false;
+        this._saving = false;
         this._protectedPaths = getDefaultProtectedSyncPolicy(GLib.get_home_dir());
         this._destroyed = false;
         this._browseProc = null;
@@ -227,6 +230,7 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
             isDefault: true,
             key: Clutter.KEY_Return,
         });
+        this._saveButton.reactive = false;
 
         this._loadProtectedPaths();
         this._loadFolders();
@@ -333,6 +337,8 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
                 folderBox.add_child(rowBox);
                 this._foldersContainer.add_child(folderBox);
             });
+            this._foldersLoaded = true;
+            this._saveButton.reactive = true;
         });
     }
 
@@ -424,9 +430,9 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
     }
 
     _onSave() {
-        if (!this._ext._proxy) return;
+        if (this._destroyed || !this._foldersLoaded || this._saving) return;
         const devName = this._targetDev ? this._targetDev.name : '';
-        const entries = {};
+        const entries = Object.create(null);
         for (const [folderName, entry] of Object.entries(this._entries)) {
             entries[folderName] = entry.get_text();
         }
@@ -442,14 +448,29 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
             return;
         }
 
-        this._ext._proxy.SetSyncFolderMappingsRemote(devName, JSON.stringify(validation.mappings), () => {
-            if (!this._destroyed && this._ext) {
-                this._ext._refreshStatus();
+        const showFailure = () => Main.notify(
+            this._ext._t('apsu Error'),
+            this._ext._t('Could not save sync folder settings. Please try again.')
+        );
+        const proxy = this._ext._proxy;
+        if (!proxy) {
+            showFailure();
+            return;
+        }
+        this._saving = true;
+        this._saveButton.reactive = false;
+        proxy.SetSyncFolderMappingsRemote(devName, JSON.stringify(validation.mappings), (result, err) => {
+            if (this._destroyed || !this._ext) return;
+            this._saving = false;
+            this._saveButton.reactive = true;
+            if (!isSuccessfulDbusReply(result, err)) {
+                showFailure();
+                return;
             }
+            this._ext._refreshStatus();
+            Main.notify('apsu', this._ext._t('Sync folder settings saved.'));
+            this.close();
         });
-
-        this.close();
-        Main.notify('apsu', this._ext._t('Sync folder settings saved.'));
     }
 
     destroy() {

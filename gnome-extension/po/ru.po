@@ -199,6 +199,9 @@ msgstr "Ошибка синхронизации"
 msgid "Sync folder settings saved."
 msgstr "Настройки папок синхронизации сохранены."
 
+msgid "Could not save sync folder settings. Please try again."
+msgstr "Не удалось сохранить настройки папок синхронизации. Попробуйте ещё раз."
+
 msgid "Sync in progress"
 msgstr "Идёт синхронизация"
 

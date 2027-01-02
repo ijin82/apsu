@@ -18,6 +18,7 @@ import {
     getSyncStatusLabel,
     isDeviceSyncing,
     isForbiddenSyncPath,
+    isSuccessfulDbusReply,
     isValidHost,
     isValidPin,
     normalizePort,
@@ -50,6 +51,14 @@ test('history translations retain the extension receiver', () => {
     const t = bindTranslator(extension);
     assert.match(getSyncStatusLabel('completed', t), /^Localized: /);
     assert.match(getSyncEventLabel('file_create', t), /^Localized: /);
+});
+
+test('D-Bus success requires a positive application reply', () => {
+    assert.equal(isSuccessfulDbusReply([true], null), true);
+    assert.equal(isSuccessfulDbusReply([false], null), false);
+    assert.equal(isSuccessfulDbusReply([], null), false);
+    assert.equal(isSuccessfulDbusReply(null, null), false);
+    assert.equal(isSuccessfulDbusReply([true], new Error('transport')), false);
 });
 
 test('parseDevicesJson returns only object entries', () => {

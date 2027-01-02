@@ -616,6 +616,15 @@ upgrade behavior.
 - [ ] With at least one completed sync with file events, open GNOME Sync History
   in English and Russian. Status and event labels render and all sessions appear.
 
+## Follow-Up Review — Iteration 36: GNOME Mapping Save
+
+- [x] **Automated:** `D-Bus success requires a positive application reply`
+  checks positive, false, missing and transport-error replies.
+- [ ] Open GNOME Sync Settings and edit a path. Disconnect the test daemon
+  before pressing Save. A failure is shown and edits remain in the dialog.
+  Reconnect, reopen the dialog if needed, save with the daemon available, and
+  verify it closes only after the positive reply and the mapping persists.
+
 ---
 
 ## Manual-Only Coverage Matrix (Keep Updated)

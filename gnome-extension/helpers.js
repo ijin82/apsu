@@ -38,6 +38,10 @@ export function bindTranslator(extension) {
     return text => extension._t(text);
 }
 
+export function isSuccessfulDbusReply(result, error) {
+    return !error && Array.isArray(result) && result[0] === true;
+}
+
 export function parseDevicesJson(jsonText) {
     return parseJsonArray(jsonText);
 }
