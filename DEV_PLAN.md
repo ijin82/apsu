@@ -50,11 +50,11 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–6, 8–21:
+Updated after Iterations 1–6, 8–22:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
-| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 87.7%; auth 94.4%, server 88.4%, storage 93.1%, discovery 95.8%, cmd/server 29.7% |
+| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `internal/jniunicode`, `cmd/server` | total 86.6%; auth 94.4%, server 87.6%, storage 90.3%, discovery 95.8%, jniunicode 100.0%, cmd/server 26.2% |
 | `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 71.4%; client 86.3%, dbus 41.4%, discovery 63.9%, keyring 79.8%, mount 91.8%, sync 84.9%, cmd/apsu 29.1% |
 | `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest` (23 JVM tests) | JaCoCo line coverage 13.6% overall (UI/Service untested); floor 10% |
 | `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests with coverage | `helpers.test.mjs` (13 Node tests) | lines 98.20%, branches 88.39%, functions 97.44% |
@@ -176,7 +176,7 @@ Coordination notes:
 - [x] **Iteration 19** — Trust and server-truth foundation (manual verification pending).
 - [x] **Iteration 20** — End-to-end TLS transport (manual verification pending).
 - [x] **Iteration 21** — Session and local-path safety (manual verification pending).
-- [ ] **Iteration 22** — Core durability, consistency, and cleanup.
+- [x] **Iteration 22** — Core durability, consistency, and cleanup (manual verification pending).
 - [ ] **Iteration 23** — CLI/daemon correctness.
 - [ ] **Iteration 24** — Android background reliability.
 - [ ] **Iteration 25** — GNOME lifecycle and cleanup.
@@ -910,7 +910,7 @@ Corrections applied while consolidating:
   `setOnlyAlertOnce`); de-duplicating unchanged notification updates remains open.
 - `HYG-7` is a duplicate of `SEC-8` and is not scheduled separately.
 
-Current review status: **77 records** — 58 open, 16 implemented (manual verification
+Current review status: **77 records** — 49 open, 25 implemented (manual verification
 pending), 1 partially addressed (`AND-4`), 1 resolved (`HYG-3`), and 1 duplicate
 (`HYG-7`).
 
@@ -1037,33 +1037,38 @@ terminal sessions remain visible in history but cannot be mutated by another cli
 
 ---
 
-## Iteration 22 — Core Durability, Consistency, and Cleanup (Planned)
+## Iteration 22 — Core Durability, Consistency, and Cleanup (Implemented; manual verification pending)
 
 **Goal:** make persisted server state durable and remove false-success and
 inconsistent-path behavior.
 
-- [ ] `CORE-3` — write `apsu_config.json` atomically with a backup fallback and
+- [x] `CORE-3` — write `apsu_config.json` atomically with a backup fallback and
   recover from a truncated primary file.
-- [ ] `CORE-4` — batch/persist `last_used` updates instead of rewriting the full
+- [x] `CORE-4` — batch/persist `last_used` updates instead of rewriting the full
   config per authenticated request, and remove the flaky
   `TestPairingManager_Success` temp-dir cleanup caused by detached writes.
-- [ ] `CORE-7` — propagate or context-log suppressed errors, including history
+- [x] `CORE-7` — propagate or context-log suppressed errors, including history
   write/rename failures and mDNS startup failures.
-- [ ] `CORE-8` — make folder duplicate detection consistent with case-insensitive
+- [x] `CORE-8` — make folder duplicate detection consistent with case-insensitive
   routing, or route case-sensitively, and add duplicate-name tests.
-- [ ] `CORE-10` — move constructor disk I/O to an explicit load step with a
+- [x] `CORE-10` — move constructor disk I/O to an explicit load step with a
   reportable error.
-- [ ] `CORE-11` — restrict heartbeat methods and apply rate limiting consistently
+- [x] `CORE-11` — restrict heartbeat methods and apply rate limiting consistently
   to sync endpoints.
-- [ ] `CORE-12` — make the JNI bridge safe for non-BMP and NUL characters.
-- [ ] `CORE-15` — use `url.PathUnescape` and extend SAF path normalization for
+- [x] `CORE-12` — make the JNI bridge safe for non-BMP and NUL characters.
+- [x] `CORE-15` — use `url.PathUnescape` and extend SAF path normalization for
   `home:` and SD-card volumes.
-- [ ] `CORE-16` — evaluate and, if practical, replace the stale
+- [x] `CORE-16` — evaluate and, if practical, replace the stale
   `zeroconf`/`miekg/dns` dependency chain while preserving the fake seam.
 
 **Verification:** crash/truncation recovery, burst-write bounds, mDNS failure,
 special-character path/JNI round trips, method/rate-limit tests, and a dependency
 compatibility test; `MANUAL_TESTS.md` → Review Iteration 22.
+
+**Notes:** `grandcat/zeroconf` has no newer release, so the existing implementation
+and its fake seam were retained; its `miekg/dns` dependency was updated to v1.1.75.
+`NewServer` no longer performs history disk I/O; `Start()` loads it explicitly.
+`last_used` writes are debounced and flushed on `Server.Stop()`.
 
 ---
 

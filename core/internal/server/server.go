@@ -30,6 +30,7 @@ type Server struct {
 	boundTLSPort    int
 	certFingerprint string
 	tlsError        string
+	discoveryError  string
 
 	tlsStateChangeHandler func()
 
@@ -54,6 +55,7 @@ type Status struct {
 	LastClientActivity string `json:"last_client_activity,omitempty"`
 	ClientConnected    bool   `json:"client_connected"`
 	TLSError           string `json:"tls_error,omitempty"`
+	DiscoveryError     string `json:"discovery_error,omitempty"`
 }
 
 type PairRequest struct {
@@ -74,7 +76,7 @@ func NewServer(store *storage.Manager, pairingMgr *auth.PairingManager) *Server 
 	return &Server{
 		store:        store,
 		pairingMgr:   pairingMgr,
-		syncSessions: newSyncSessionStore(filepath.Join(store.ConfigDir(), "sync_history.json")),
+		syncSessions: newSyncSessionStoreBare(filepath.Join(store.ConfigDir(), "sync_history.json")),
 		failedAuth:   make(map[string][]time.Time),
 		failedPair:   make(map[string][]time.Time),
 	}
@@ -86,6 +88,9 @@ func (s *Server) Start() error {
 
 	if s.running {
 		return fmt.Errorf("server already running")
+	}
+	if err := s.syncSessions.load(); err != nil {
+		return fmt.Errorf("failed to load sync history: %w", err)
 	}
 	s.tlsError = ""
 	s.boundTLSPort = 0
@@ -208,7 +213,7 @@ func (s *Server) Stop() error {
 	s.mu.Lock()
 	if s.httpServer == nil && s.tlsServer == nil {
 		s.mu.Unlock()
-		return nil
+		return s.flushStore()
 	}
 	httpServer := s.httpServer
 	tlsServer := s.tlsServer
@@ -242,8 +247,19 @@ func (s *Server) Stop() error {
 		s.certFingerprint = ""
 		s.tlsError = ""
 	}
+	s.discoveryError = ""
 	s.mu.Unlock()
+	if flushErr := s.flushStore(); err == nil && flushErr != nil {
+		err = flushErr
+	}
 	return err
+}
+
+func (s *Server) flushStore() error {
+	if s.store == nil {
+		return nil
+	}
+	return s.store.Flush()
 }
 
 func (s *Server) handleTLSFailure(server *http.Server, err error) {
@@ -270,6 +286,16 @@ func (s *Server) SetTLSStateChangeHandler(handler func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.tlsStateChangeHandler = handler
+}
+
+func (s *Server) SetDiscoveryError(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err == nil {
+		s.discoveryError = ""
+		return
+	}
+	s.discoveryError = err.Error()
 }
 
 func (s *Server) IsRunning() bool {
@@ -303,6 +329,7 @@ func (s *Server) Status() Status {
 	tlsPort := s.boundTLSPort
 	fingerprint := s.certFingerprint
 	tlsError := s.tlsError
+	discoveryError := s.discoveryError
 	s.mu.RUnlock()
 
 	last := s.lastClientActivityTime()
@@ -312,6 +339,7 @@ func (s *Server) Status() Status {
 		TLSPort:         tlsPort,
 		CertFingerprint: fingerprint,
 		TLSError:        tlsError,
+		DiscoveryError:  discoveryError,
 	}
 	if !last.IsZero() {
 		status.LastClientActivity = last.UTC().Format(time.RFC3339)
@@ -345,7 +373,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Upgrade", "TLS/1.2")
 		w.WriteHeader(http.StatusUpgradeRequired)
-		_ = json.NewEncoder(w).Encode(PairResponse{
+		writeJSON(w, PairResponse{
 			Success: false,
 			Error:   "pairing requires TLS",
 		})
@@ -356,7 +384,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	if s.isPairRateLimited(ip) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusTooManyRequests)
-		_ = json.NewEncoder(w).Encode(PairResponse{
+		writeJSON(w, PairResponse{
 			Success: false,
 			Error:   "too many pairing attempts from this IP; please wait 1 minute",
 		})
@@ -368,7 +396,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(PairResponse{Success: false, Error: "invalid JSON"})
+		writeJSON(w, PairResponse{Success: false, Error: "invalid JSON"})
 		return
 	}
 
@@ -377,12 +405,12 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.recordFailedPair(ip)
 		w.WriteHeader(http.StatusUnauthorized)
-		_ = json.NewEncoder(w).Encode(PairResponse{Success: false, Error: err.Error()})
+		writeJSON(w, PairResponse{Success: false, Error: err.Error()})
 		return
 	}
 
 	cfg := s.store.GetConfig()
-	_ = json.NewEncoder(w).Encode(PairResponse{
+	writeJSON(w, PairResponse{
 		Success:         true,
 		Token:           token,
 		ServerName:      cfg.ServerName,
@@ -526,9 +554,18 @@ func (s *Server) authenticateDevice(r *http.Request) (string, bool) {
 
 func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	if r.Method != http.MethodPost && r.Method != http.MethodOptions {
+		w.Header().Set("Allow", "POST, OPTIONS")
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if !s.authenticateRequest(r) {
 		w.WriteHeader(http.StatusUnauthorized)
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		writeJSON(w, map[string]interface{}{
 			"valid": false,
 			"error": "invalid or expired token",
 		})
@@ -536,7 +573,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	last := s.lastClientActivityTime()
-	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+	writeJSON(w, map[string]interface{}{
 		"valid":                true,
 		"last_client_activity": last.UTC().Format(time.RFC3339),
 		"server_time":          time.Now().UTC().Format(time.RFC3339),
@@ -549,7 +586,7 @@ func (s *Server) handleAuthVerify(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if s.authenticateRequest(r) {
 		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		writeJSON(w, map[string]interface{}{
 			"valid":       true,
 			"server_name": s.store.GetConfig().ServerName,
 		})
@@ -558,7 +595,7 @@ func (s *Server) handleAuthVerify(w http.ResponseWriter, r *http.Request) {
 
 	if s.isRateLimited(ip) {
 		w.WriteHeader(http.StatusTooManyRequests)
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		writeJSON(w, map[string]interface{}{
 			"valid": false,
 			"error": "too many failed authentication attempts; rate limited",
 		})
@@ -566,7 +603,7 @@ func (s *Server) handleAuthVerify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusUnauthorized)
-	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+	writeJSON(w, map[string]interface{}{
 		"valid": false,
 		"error": "invalid or expired token",
 	})
@@ -626,7 +663,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 			IsSync: f.IsSync,
 		}
 	}
-	_ = json.NewEncoder(w).Encode(InfoResponse{
+	writeJSON(w, InfoResponse{
 		Name:            cfg.ServerName,
 		Version:         version.Version,
 		Port:            s.Port(),
@@ -640,14 +677,14 @@ func (s *Server) handleFoldersAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if !s.authenticateRequest(r) {
 		w.WriteHeader(http.StatusUnauthorized)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized: valid token required"})
+		writeJSON(w, map[string]string{"error": "unauthorized: valid token required"})
 		return
 	}
 
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
 		w.WriteHeader(http.StatusMethodNotAllowed)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "remote folder modification is disabled for security; manage folders locally on device"})
+		writeJSON(w, map[string]string{"error": "remote folder modification is disabled for security; manage folders locally on device"})
 		return
 	}
 
@@ -660,7 +697,7 @@ func (s *Server) handleFoldersAPI(w http.ResponseWriter, r *http.Request) {
 			IsSync: f.IsSync,
 		}
 	}
-	_ = json.NewEncoder(w).Encode(pubFolders)
+	writeJSON(w, pubFolders)
 }
 
 // GetLocalIPs returns non-loopback IPv4 addresses, prioritizing Wi-Fi

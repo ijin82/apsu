@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -342,6 +343,65 @@ func TestClientConnected(t *testing.T) {
 	}
 	if clientConnected(now.Add(-ClientConnectedWindow-time.Second), now) {
 		t.Fatal("stale activity must not be connected")
+	}
+}
+
+func TestStatusReportsDiscoveryError(t *testing.T) {
+	_, _, srv, _, _ := setupTestEnv(t)
+	srv.SetDiscoveryError(errors.New("mdns unavailable"))
+	if got := srv.Status().DiscoveryError; got != "mdns unavailable" {
+		t.Fatalf("Status().DiscoveryError = %q", got)
+	}
+	srv.SetDiscoveryError(nil)
+	if got := srv.Status().DiscoveryError; got != "" {
+		t.Fatalf("Status().DiscoveryError after clear = %q", got)
+	}
+}
+
+func TestHeartbeatRejectsUnsupportedMethod(t *testing.T) {
+	_, _, srv, _, _ := setupTestEnv(t)
+	if err := srv.Start(); err != nil {
+		t.Fatalf("failed to start server: %v", err)
+	}
+	defer srv.Stop()
+	baseURL := "http://127.0.0.1:" + httpPortString(srv.Port())
+	resp, err := http.Get(baseURL + "/api/heartbeat")
+	if err != nil {
+		t.Fatalf("GET /api/heartbeat failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("GET /api/heartbeat status = %d, want 405", resp.StatusCode)
+	}
+}
+
+func TestSyncEndpointsRespectAuthRateLimit(t *testing.T) {
+	_, _, srv, _, _ := setupTestEnv(t)
+	if err := srv.Start(); err != nil {
+		t.Fatalf("failed to start server: %v", err)
+	}
+	defer srv.Stop()
+	baseURL := "http://127.0.0.1:" + httpPortString(srv.Port())
+	client := &http.Client{}
+	for i := 0; i < 20; i++ {
+		req, _ := http.NewRequest(http.MethodGet, baseURL+"/api/auth/verify", nil)
+		req.Header.Set("Authorization", "Bearer invalid-token")
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("failed auth request %d: %v", i, err)
+		}
+		resp.Body.Close()
+	}
+	req, _ := http.NewRequest(http.MethodPost, baseURL+"/api/sync/session/start", strings.NewReader(`{"session_id":"rate-limited"}`))
+	req.Header.Set("Authorization", "Bearer invalid-token")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("rate-limited sync request failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("rate-limited sync start status = %d, want 429", resp.StatusCode)
 	}
 }
 

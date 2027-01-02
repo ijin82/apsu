@@ -21,16 +21,23 @@ static jstring new_string_utf(JNIEnv* env, const char* chars) {
     if (!chars) return NULL;
     return (*env)->NewStringUTF(env, chars);
 }
+
+static jstring new_string_utf16(JNIEnv* env, const jchar* chars, jsize len) {
+    if (len == 0) return (*env)->NewStringUTF(env, "");
+    return (*env)->NewString(env, chars, len);
+}
 */
 import "C"
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"sync"
 	"unsafe"
 
 	"apsu/core/internal/auth"
 	"apsu/core/internal/discovery"
+	"apsu/core/internal/jniunicode"
 	"apsu/core/internal/server"
 	"apsu/core/internal/storage"
 )
@@ -42,6 +49,23 @@ var (
 	srv         *server.Server
 	broadcaster *discovery.Broadcaster
 )
+
+func newJString(env *C.JNIEnv, value string) C.jstring {
+	units := jniunicode.Units(value)
+	if len(units) == 0 {
+		return C.new_string_utf16(env, nil, 0)
+	}
+	mem := C.malloc(C.size_t(len(units) * 2))
+	if mem == nil {
+		return C.new_string_utf(env, nil)
+	}
+	defer C.free(mem)
+	dst := unsafe.Slice((*C.jchar)(mem), len(units))
+	for i, unit := range units {
+		dst[i] = C.jchar(unit)
+	}
+	return C.new_string_utf16(env, (*C.jchar)(mem), C.jsize(len(units)))
+}
 
 //export Java_io_github_ijin_apsu_ApsuBridge_initEngine
 func Java_io_github_ijin_apsu_ApsuBridge_initEngine(env *C.JNIEnv, clazz C.jclass, configDir C.jstring) C.jboolean {
@@ -80,7 +104,12 @@ func Java_io_github_ijin_apsu_ApsuBridge_initEngine(env *C.JNIEnv, clazz C.jclas
 			return
 		}
 		cfg := store.GetConfig()
-		_ = broadcaster.StartSecure(cfg.ServerName, srv.Port(), srv.TLSPort(), srv.CertFingerprint())
+		if err := broadcaster.StartSecure(cfg.ServerName, srv.Port(), srv.TLSPort(), srv.CertFingerprint()); err != nil {
+			fmt.Printf("Apsu mDNS error: %v\n", err)
+			srv.SetDiscoveryError(err)
+		} else {
+			srv.SetDiscoveryError(nil)
+		}
 	})
 	return C.JNI_TRUE
 }
@@ -105,7 +134,12 @@ func Java_io_github_ijin_apsu_ApsuBridge_startServer(env *C.JNIEnv, clazz C.jcla
 	if err := srv.Start(); err != nil {
 		return C.JNI_FALSE
 	}
-	_ = broadcaster.StartSecure(cfg.ServerName, srv.Port(), srv.TLSPort(), srv.CertFingerprint())
+	if err := broadcaster.StartSecure(cfg.ServerName, srv.Port(), srv.TLSPort(), srv.CertFingerprint()); err != nil {
+		fmt.Printf("Apsu mDNS error: %v\n", err)
+		srv.SetDiscoveryError(err)
+		return C.JNI_FALSE
+	}
+	srv.SetDiscoveryError(nil)
 	return C.JNI_TRUE
 }
 
@@ -119,6 +153,7 @@ func Java_io_github_ijin_apsu_ApsuBridge_stopServer(env *C.JNIEnv, clazz C.jclas
 	}
 	if srv != nil {
 		_ = srv.Stop()
+		srv.SetDiscoveryError(nil)
 	}
 }
 
@@ -148,9 +183,7 @@ func Java_io_github_ijin_apsu_ApsuBridge_getStatusJSON(env *C.JNIEnv, clazz C.jc
 	if err != nil {
 		return C.new_string_utf(env, nil)
 	}
-	cStr := C.CString(string(data))
-	defer C.free(unsafe.Pointer(cStr))
-	return C.new_string_utf(env, cStr)
+	return newJString(env, string(data))
 }
 
 //export Java_io_github_ijin_apsu_ApsuBridge_getSyncSessionJSON
@@ -169,9 +202,7 @@ func Java_io_github_ijin_apsu_ApsuBridge_getSyncSessionJSON(env *C.JNIEnv, clazz
 	if err != nil {
 		return C.new_string_utf(env, nil)
 	}
-	cStr := C.CString(string(data))
-	defer C.free(unsafe.Pointer(cStr))
-	return C.new_string_utf(env, cStr)
+	return newJString(env, string(data))
 }
 
 //export Java_io_github_ijin_apsu_ApsuBridge_getSyncHistoryJSON
@@ -186,9 +217,7 @@ func Java_io_github_ijin_apsu_ApsuBridge_getSyncHistoryJSON(env *C.JNIEnv, clazz
 	if err != nil {
 		return C.new_string_utf(env, nil)
 	}
-	cStr := C.CString(string(data))
-	defer C.free(unsafe.Pointer(cStr))
-	return C.new_string_utf(env, cStr)
+	return newJString(env, string(data))
 }
 
 //export Java_io_github_ijin_apsu_ApsuBridge_clearSyncHistory
@@ -213,8 +242,11 @@ func Java_io_github_ijin_apsu_ApsuBridge_refreshDiscovery(env *C.JNIEnv, clazz C
 	}
 	cfg := store.GetConfig()
 	if err := broadcaster.StartSecure(cfg.ServerName, srv.Port(), srv.TLSPort(), srv.CertFingerprint()); err != nil {
+		fmt.Printf("Apsu mDNS error: %v\n", err)
+		srv.SetDiscoveryError(err)
 		return C.JNI_FALSE
 	}
+	srv.SetDiscoveryError(nil)
 	return C.JNI_TRUE
 }
 
@@ -227,9 +259,7 @@ func Java_io_github_ijin_apsu_ApsuBridge_generatePIN(env *C.JNIEnv, clazz C.jcla
 		return C.new_string_utf(env, nil)
 	}
 	pin, _ := pairingMgr.GeneratePIN()
-	cStr := C.CString(pin)
-	defer C.free(unsafe.Pointer(cStr))
-	return C.new_string_utf(env, cStr)
+	return newJString(env, pin)
 }
 
 //export Java_io_github_ijin_apsu_ApsuBridge_revokeDevice

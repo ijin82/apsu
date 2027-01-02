@@ -57,7 +57,12 @@ func main() {
 	broadcaster := discovery.NewBroadcaster()
 	srv.SetTLSStateChangeHandler(func() {
 		cfg := store.GetConfig()
-		_ = broadcaster.StartSecure(cfg.ServerName, srv.Port(), srv.TLSPort(), srv.CertFingerprint())
+		if err := broadcaster.StartSecure(cfg.ServerName, srv.Port(), srv.TLSPort(), srv.CertFingerprint()); err != nil {
+			log.Printf("Failed to refresh Apsu mDNS advertisement: %v", err)
+			srv.SetDiscoveryError(err)
+		} else {
+			srv.SetDiscoveryError(nil)
+		}
 	})
 
 	if err := srv.Start(); err != nil {
@@ -67,6 +72,9 @@ func main() {
 	cfg := store.GetConfig()
 	if err := broadcaster.StartSecure(cfg.ServerName, srv.Port(), srv.TLSPort(), srv.CertFingerprint()); err != nil {
 		log.Printf("Failed to advertise Apsu via mDNS: %v", err)
+		srv.SetDiscoveryError(err)
+	} else {
+		srv.SetDiscoveryError(nil)
 	}
 
 	fmt.Printf("Apsu core server running on port %d\n", srv.Port())

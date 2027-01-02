@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -43,7 +44,13 @@ type Manager struct {
 	configPath string
 	lastLoaded time.Time
 	config     Config
+
+	lastUsedDirty   bool
+	lastUsedFlushAt time.Time
+	saveCount       int
 }
+
+const lastUsedFlushInterval = 2 * time.Second
 
 func NewManager(configDir string) (*Manager, error) {
 	if err := os.MkdirAll(configDir, 0755); err != nil {
@@ -66,7 +73,9 @@ func NewManager(configDir string) (*Manager, error) {
 	if err := mgr.loadLocked(); err != nil {
 		// If file doesn't exist yet, save default
 		if os.IsNotExist(err) {
-			_ = mgr.saveLocked()
+			if saveErr := mgr.saveLocked(); saveErr != nil {
+				return nil, saveErr
+			}
 		} else {
 			return nil, err
 		}
@@ -80,21 +89,43 @@ func (m *Manager) ConfigDir() string {
 }
 
 func (m *Manager) loadLocked() error {
-	fi, err := os.Stat(m.configPath)
+	cfg, modTime, err := loadConfigFile(m.configPath)
 	if err != nil {
-		return err
+		backupCfg, backupModTime, backupErr := loadConfigFile(m.configPath + ".bak")
+		if backupErr != nil {
+			return err
+		}
+		cfg = backupCfg
+		modTime = backupModTime
+		if data, marshalErr := json.MarshalIndent(cfg, "", "  "); marshalErr == nil {
+			_ = writeConfigAtomic(m.configPath, data, 0600)
+		}
 	}
 
-	data, err := os.ReadFile(m.configPath)
-	if err != nil {
-		return err
-	}
+	normalizeConfig(&cfg)
+	m.config = cfg
+	m.lastLoaded = modTime
+	m.lastUsedDirty = false
+	return nil
+}
 
+func loadConfigFile(path string) (Config, time.Time, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return Config{}, time.Time{}, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, time.Time{}, err
+	}
 	var cfg Config
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return err
+		return Config{}, time.Time{}, err
 	}
+	return cfg, fi.ModTime(), nil
+}
 
+func normalizeConfig(cfg *Config) {
 	if cfg.TrustedDevices == nil {
 		cfg.TrustedDevices = make(map[string]TrustedDevice)
 	}
@@ -111,10 +142,6 @@ func (m *Manager) loadLocked() error {
 	if cfg.ServerName == "" {
 		cfg.ServerName = "Apsu Android"
 	}
-
-	m.config = cfg
-	m.lastLoaded = fi.ModTime()
-	return nil
 }
 
 func (m *Manager) saveLocked() error {
@@ -122,11 +149,50 @@ func (m *Manager) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(m.configPath, data, 0600); err != nil {
+	if existing, readErr := os.ReadFile(m.configPath); readErr == nil {
+		if err := writeConfigAtomic(m.configPath+".bak", existing, 0600); err != nil {
+			return fmt.Errorf("failed to back up config: %w", err)
+		}
+	} else if !os.IsNotExist(readErr) {
+		return fmt.Errorf("failed to read existing config for backup: %w", readErr)
+	}
+	if err := writeConfigAtomic(m.configPath, data, 0600); err != nil {
 		return err
 	}
 	if fi, err := os.Stat(m.configPath); err == nil {
 		m.lastLoaded = fi.ModTime()
+	}
+	m.lastUsedDirty = false
+	m.lastUsedFlushAt = time.Now()
+	m.saveCount++
+	return nil
+}
+
+func writeConfigAtomic(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return err
 	}
 	return nil
 }
@@ -164,7 +230,7 @@ func (m *Manager) AddFolderSync(name, folderPath string, isSync bool) (SharedFol
 	}
 
 	for _, f := range m.config.Folders {
-		if f.Path == normalized || f.Name == name {
+		if f.Path == normalized || strings.EqualFold(f.Name, name) {
 			return f, fmt.Errorf("folder with name '%s' or path '%s' already exists", name, normalized)
 		}
 	}
@@ -222,16 +288,31 @@ func (m *Manager) UpdateDeviceLastUsed(tokenOrHash string) {
 	if dev, ok := m.config.TrustedDevices[key]; ok {
 		dev.LastUsed = time.Now()
 		m.config.TrustedDevices[key] = dev
-		_ = m.saveLocked()
-		return
+	} else {
+		h := HashToken(tokenOrHash)
+		if dev, ok := m.config.TrustedDevices[h]; ok {
+			dev.LastUsed = time.Now()
+			m.config.TrustedDevices[h] = dev
+		} else {
+			return
+		}
 	}
+	m.lastUsedDirty = true
+	if time.Since(m.lastUsedFlushAt) >= lastUsedFlushInterval {
+		if err := m.saveLocked(); err != nil {
+			fmt.Printf("failed to persist device last-used time: %v\n", err)
+		}
+	}
+}
 
-	h := HashToken(tokenOrHash)
-	if dev, ok := m.config.TrustedDevices[h]; ok {
-		dev.LastUsed = time.Now()
-		m.config.TrustedDevices[h] = dev
-		_ = m.saveLocked()
+// Flush persists pending last-used timestamps. Call on server shutdown.
+func (m *Manager) Flush() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.lastUsedDirty {
+		return nil
 	}
+	return m.saveLocked()
 }
 
 func (m *Manager) RevokeDevice(tokenOrHash string) error {

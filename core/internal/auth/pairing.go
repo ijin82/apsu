@@ -159,7 +159,7 @@ func (p *PairingManager) IsTokenValid(token string) bool {
 
 	// Check hashed token (primary)
 	if _, exists := cfg.TrustedDevices[h]; exists {
-		go p.store.UpdateDeviceLastUsed(h)
+		p.store.UpdateDeviceLastUsed(h)
 		return true
 	}
 

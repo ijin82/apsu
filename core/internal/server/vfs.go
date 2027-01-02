@@ -119,8 +119,21 @@ func (v *VirtualFS) Mkdir(ctx context.Context, name string, perm os.FileMode) er
 	if _, err := resolveSecurePath(folder.Path, sub); err != nil {
 		return err
 	}
-	_ = os.MkdirAll(folder.Path, 0755)
+	if err := os.MkdirAll(folder.Path, 0755); err != nil {
+		return err
+	}
 	return webdav.Dir(folder.Path).Mkdir(ctx, sub, perm)
+}
+
+func ensureWriteParent(folderPath, sub string) error {
+	if err := os.MkdirAll(folderPath, 0755); err != nil {
+		return err
+	}
+	if sub == "/" || sub == "" {
+		return nil
+	}
+	targetDir := filepath.Dir(filepath.Join(folderPath, filepath.FromSlash(path.Clean(sub))))
+	return os.MkdirAll(targetDir, 0755)
 }
 
 func (v *VirtualFS) OpenFile(ctx context.Context, name string, flag int, perm os.FileMode) (webdav.File, error) {
@@ -168,20 +181,16 @@ func (v *VirtualFS) OpenFile(ctx context.Context, name string, flag int, perm os
 
 	// If writing or creating a file, ensure the folder and intermediate subdirectories exist
 	if flag&(os.O_CREATE|os.O_WRONLY|os.O_RDWR) != 0 {
-		_ = os.MkdirAll(folder.Path, 0755)
-		if sub != "/" && sub != "" {
-			targetDir := filepath.Dir(filepath.Join(folder.Path, filepath.FromSlash(path.Clean(sub))))
-			_ = os.MkdirAll(targetDir, 0755)
+		if err := ensureWriteParent(folder.Path, sub); err != nil {
+			return nil, err
 		}
 	}
 
 	f, err := webdav.Dir(folder.Path).OpenFile(ctx, sub, flag, perm)
 	if err != nil {
 		if os.IsNotExist(err) {
-			_ = os.MkdirAll(folder.Path, 0755)
-			if sub != "/" && sub != "" {
-				targetDir := filepath.Dir(filepath.Join(folder.Path, filepath.FromSlash(path.Clean(sub))))
-				_ = os.MkdirAll(targetDir, 0755)
+			if err := ensureWriteParent(folder.Path, sub); err != nil {
+				return nil, err
 			}
 			f, err = webdav.Dir(folder.Path).OpenFile(ctx, sub, flag, perm)
 		}
@@ -245,7 +254,9 @@ func (v *VirtualFS) Rename(ctx context.Context, oldName, newName string) error {
 	}
 
 	destDir := filepath.Dir(filepath.Join(folder.Path, filepath.FromSlash(path.Clean(newSub))))
-	_ = os.MkdirAll(destDir, 0755)
+	if err := os.MkdirAll(destDir, 0755); err != nil {
+		return err
+	}
 
 	return webdav.Dir(folder.Path).Rename(ctx, oldSub, newSub)
 }

@@ -21,6 +21,13 @@ func TestNormalizePath(t *testing.T) {
 		{name: "legacy tree path", input: "/tree/primary:DCIM", want: "/storage/emulated/0/DCIM"},
 		{name: "legacy document path", input: "/document/primary:DCIM", want: "/storage/emulated/0/DCIM"},
 		{name: "bare primary prefix", input: "primary:DCIM", want: "/storage/emulated/0/DCIM"},
+		{name: "bare home root", input: "home:", want: "/storage/emulated/0/Documents"},
+		{name: "bare home prefix", input: "home:Notes", want: "/storage/emulated/0/Documents/Notes"},
+		{name: "tree home root", input: "content://com.android.externalstorage.documents/tree/home%3A", want: "/storage/emulated/0/Documents"},
+		{name: "tree home nested", input: "content://com.android.externalstorage.documents/tree/home%3ANotes", want: "/storage/emulated/0/Documents/Notes"},
+		{name: "tree SD volume URI", input: "content://com.android.externalstorage.documents/tree/1234-5678%3AFolder", want: "/storage/1234-5678/Folder"},
+		{name: "document SD volume URI", input: "content://com.android.externalstorage.documents/document/1234-5678%3AFolder", want: "/storage/1234-5678/Folder"},
+		{name: "plus preserved", input: "content://com.android.externalstorage.documents/tree/primary%3AC%2B%2B%20Notes", want: "/storage/emulated/0/C++ Notes"},
 		{name: "file URI", input: "file:///storage/emulated/0/DCIM", want: "/storage/emulated/0/DCIM"},
 		{name: "encoded spaces", input: "content://com.android.externalstorage.documents/tree/primary%3AMy%20Files", want: "/storage/emulated/0/My Files"},
 	}

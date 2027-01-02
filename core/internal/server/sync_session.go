@@ -92,15 +92,21 @@ type syncSessionStore struct {
 	sessions  map[string]*SyncSession
 	currentID string
 	path      string
+	loaded    bool
 }
 
 func newSyncSessionStore(path string) *syncSessionStore {
+	store := newSyncSessionStoreBare(path)
+	if path != "" {
+		_ = store.load()
+	}
+	return store
+}
+
+func newSyncSessionStoreBare(path string) *syncSessionStore {
 	store := &syncSessionStore{
 		sessions: make(map[string]*SyncSession),
 		path:     path,
-	}
-	if path != "" {
-		store.load()
 	}
 	return store
 }
@@ -121,15 +127,27 @@ func cloneSyncSession(session *SyncSession) *SyncSession {
 	return &cloned
 }
 
-func (s *syncSessionStore) load() {
+func (s *syncSessionStore) load() error {
+	if s.loaded {
+		return nil
+	}
+	if s.path == "" {
+		s.loaded = true
+		return nil
+	}
 	data, err := os.ReadFile(s.path)
 	if err != nil {
-		return
+		if os.IsNotExist(err) {
+			s.loaded = true
+			return nil
+		}
+		return err
 	}
 	var sessions []SyncSession
 	if err := json.Unmarshal(data, &sessions); err != nil {
-		return
+		return err
 	}
+	s.sessions = make(map[string]*SyncSession)
 	now := time.Now().UTC()
 	for i := range sessions {
 		session := sessions[i]
@@ -146,6 +164,8 @@ func (s *syncSessionStore) load() {
 		}
 	}
 	s.rotateLocked()
+	s.loaded = true
+	return nil
 }
 
 func (s *syncSessionStore) saveLocked() {
@@ -161,16 +181,23 @@ func (s *syncSessionStore) saveLocked() {
 	})
 	data, err := json.MarshalIndent(list, "", "  ")
 	if err != nil {
+		fmt.Printf("failed to encode sync history: %v\n", err)
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
+		fmt.Printf("failed to create sync history directory: %v\n", err)
 		return
 	}
 	tmpPath := s.path + ".tmp"
 	if err := os.WriteFile(tmpPath, data, 0600); err != nil {
+		fmt.Printf("failed to write sync history: %v\n", err)
+		_ = os.Remove(tmpPath)
 		return
 	}
-	_ = os.Rename(tmpPath, s.path)
+	if err := os.Rename(tmpPath, s.path); err != nil {
+		fmt.Printf("failed to replace sync history: %v\n", err)
+		_ = os.Remove(tmpPath)
+	}
 }
 
 func (s *syncSessionStore) start(id, deviceName string) *SyncSession {
@@ -455,9 +482,8 @@ func (s *Server) ClearSyncHistory() int {
 
 func (s *Server) handleSyncSessionStart(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	owner, ok := s.authenticateDevice(r)
+	owner, ok := s.authenticateDeviceOrError(w, r)
 	if !ok {
-		writeJSONError(w, http.StatusUnauthorized, "unauthorized: valid token required")
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -481,14 +507,13 @@ func (s *Server) handleSyncSessionStart(w http.ResponseWriter, r *http.Request) 
 		writeJSONError(w, status, err.Error())
 		return
 	}
-	_ = json.NewEncoder(w).Encode(session)
+	writeJSON(w, session)
 }
 
 func (s *Server) handleSyncSessionUpdate(w http.ResponseWriter, r *http.Request, finish bool) {
 	w.Header().Set("Content-Type", "application/json")
-	owner, ok := s.authenticateDevice(r)
+	owner, ok := s.authenticateDeviceOrError(w, r)
 	if !ok {
-		writeJSONError(w, http.StatusUnauthorized, "unauthorized: valid token required")
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -526,14 +551,13 @@ func (s *Server) handleSyncSessionUpdate(w http.ResponseWriter, r *http.Request,
 		writeJSONError(w, status, err.Error())
 		return
 	}
-	_ = json.NewEncoder(w).Encode(session)
+	writeJSON(w, session)
 }
 
 func (s *Server) handleSyncSessionCurrent(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	owner, ok := s.authenticateDevice(r)
+	owner, ok := s.authenticateDeviceOrError(w, r)
 	if !ok {
-		writeJSONError(w, http.StatusUnauthorized, "unauthorized: valid token required")
 		return
 	}
 	if r.Method != http.MethodGet {
@@ -546,18 +570,17 @@ func (s *Server) handleSyncSessionCurrent(w http.ResponseWriter, r *http.Request
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	_ = json.NewEncoder(w).Encode(session)
+	writeJSON(w, session)
 }
 
 func (s *Server) handleSyncSessionHistory(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	if !s.authenticateRequest(r) {
-		writeJSONError(w, http.StatusUnauthorized, "unauthorized: valid token required")
+	if _, ok := s.authenticateDeviceOrError(w, r); !ok {
 		return
 	}
 	if r.Method == http.MethodDelete {
 		cleared := s.syncSessions.clear()
-		_ = json.NewEncoder(w).Encode(map[string]int{"cleared": cleared})
+		writeJSON(w, map[string]int{"cleared": cleared})
 		return
 	}
 	if r.Method != http.MethodGet {
@@ -577,10 +600,29 @@ func (s *Server) handleSyncSessionHistory(w http.ResponseWriter, r *http.Request
 	if limit > MaxSyncSessions {
 		limit = MaxSyncSessions
 	}
-	_ = json.NewEncoder(w).Encode(s.syncSessions.history(limit))
+	writeJSON(w, s.syncSessions.history(limit))
+}
+
+func (s *Server) authenticateDeviceOrError(w http.ResponseWriter, r *http.Request) (string, bool) {
+	owner, ok := s.authenticateDevice(r)
+	if ok {
+		return owner, true
+	}
+	if s.isRateLimited(getClientIP(r)) {
+		writeJSONError(w, http.StatusTooManyRequests, "too many failed authentication attempts; rate limited")
+		return "", false
+	}
+	writeJSONError(w, http.StatusUnauthorized, "unauthorized: valid token required")
+	return "", false
 }
 
 func writeJSONError(w http.ResponseWriter, status int, message string) {
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+	writeJSON(w, map[string]string{"error": message})
+}
+
+func writeJSON(w http.ResponseWriter, value interface{}) {
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		fmt.Printf("failed to encode JSON response: %v\n", err)
+	}
 }

@@ -15,11 +15,10 @@ func NormalizePath(input string) string {
 	}
 
 	// Android document IDs can be passed without a content:// wrapper (for
-	// example "primary:DCIM"). Handle them before URL parsing, because
-	// url.Parse would treat "primary:" as a URL scheme and drop the path.
-	if strings.HasPrefix(raw, "primary:") {
-		sub := strings.TrimPrefix(strings.TrimPrefix(raw, "primary:"), "/")
-		return filepath.Clean(filepath.Join("/storage/emulated/0", sub))
+	// example "primary:DCIM", "home:Documents", or "1234-5678:Folder"). Handle
+	// them before URL parsing, which would otherwise treat the volume as a scheme.
+	if mapped, ok := resolveDocumentRoot(raw); ok {
+		return mapped
 	}
 
 	// Try URL parsing
@@ -43,31 +42,59 @@ func NormalizePath(input string) string {
 	}
 
 	// Decode URL escapes (e.g. %3A -> :, %20 -> space)
-	if decoded, err := url.QueryUnescape(pathStr); err == nil {
+	if decoded, err := url.PathUnescape(pathStr); err == nil {
 		pathStr = decoded
 	}
 
-	// Check for primary storage prefix
-	if idx := strings.Index(pathStr, "primary:"); idx != -1 {
-		sub := strings.TrimPrefix(pathStr[idx+len("primary:"):], "/")
-		return filepath.Clean(filepath.Join("/storage/emulated/0", sub))
+	if mapped, ok := resolveDocumentRoot(pathStr); ok {
+		return mapped
 	}
 
-	if strings.HasPrefix(pathStr, "/tree/") {
-		sub := strings.TrimPrefix(pathStr, "/tree/")
-		if strings.HasPrefix(sub, "primary:") {
-			return filepath.Clean(filepath.Join("/storage/emulated/0", strings.TrimPrefix(sub, "primary:")))
-		}
-	}
-
-	if strings.HasPrefix(pathStr, "/document/") {
-		sub := strings.TrimPrefix(pathStr, "/document/")
-		if strings.HasPrefix(sub, "primary:") {
-			return filepath.Clean(filepath.Join("/storage/emulated/0", strings.TrimPrefix(sub, "primary:")))
+	if strings.HasPrefix(pathStr, "/tree/") || strings.HasPrefix(pathStr, "/document/") {
+		sub := strings.TrimPrefix(strings.TrimPrefix(pathStr, "/tree/"), "/document/")
+		if mapped, ok := resolveDocumentRoot(sub); ok {
+			return mapped
 		}
 	}
 
 	// Clean standard file path
 	clean := filepath.Clean(pathStr)
 	return clean
+}
+
+func resolveDocumentRoot(value string) (string, bool) {
+	idx := strings.Index(value, ":")
+	if idx <= 0 {
+		return "", false
+	}
+	volume := value[:idx]
+	if strings.Contains(volume, "/") {
+		return "", false
+	}
+	sub := strings.TrimPrefix(value[idx+1:], "/")
+	switch strings.ToLower(volume) {
+	case "primary":
+		return filepath.Clean(filepath.Join("/storage/emulated/0", sub)), true
+	case "home":
+		return filepath.Clean(filepath.Join("/storage/emulated/0/Documents", sub)), true
+	}
+	if !isSDVolumeID(volume) {
+		return "", false
+	}
+	return filepath.Clean(filepath.Join("/storage", volume, sub)), true
+}
+
+func isSDVolumeID(value string) bool {
+	if len(value) != 9 || value[4] != '-' {
+		return false
+	}
+	for i, c := range value {
+		if i == 4 {
+			continue
+		}
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
 }

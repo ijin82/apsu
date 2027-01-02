@@ -433,6 +433,20 @@ func TestStopClearsTLSStateAndStatus(t *testing.T) {
 	}
 }
 
+func TestNewServerDefersSyncHistoryLoad(t *testing.T) {
+	store, pairingMgr, _, _, _ := setupTestEnv(t)
+	if err := os.WriteFile(filepath.Join(store.ConfigDir(), "sync_history.json"), []byte("{corrupt"), 0600); err != nil {
+		t.Fatalf("failed to write corrupt sync history: %v", err)
+	}
+	srv := NewServer(store, pairingMgr)
+	if srv == nil {
+		t.Fatal("NewServer() returned nil")
+	}
+	if err := srv.Start(); err == nil {
+		t.Fatal("Start() succeeded with corrupt sync history")
+	}
+}
+
 func TestTLSFailureClearsAdvertisementAndNotifies(t *testing.T) {
 	_, _, srv, _, _ := setupTestEnv(t)
 	notified := make(chan struct{}, 1)

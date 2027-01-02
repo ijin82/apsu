@@ -71,6 +71,68 @@ func TestNewManagerRejectsCorruptConfig(t *testing.T) {
 	}
 }
 
+func TestNewManagerRecoversFromConfigBackup(t *testing.T) {
+	mgr := newTestManager(t)
+	configDir := mgr.ConfigDir()
+	if err := mgr.SetServerSettings("Good Phone", 9000); err != nil {
+		t.Fatalf("SetServerSettings(good) failed: %v", err)
+	}
+	if err := mgr.SetServerSettings("Latest Phone", 9001); err != nil {
+		t.Fatalf("SetServerSettings(latest) failed: %v", err)
+	}
+	primary := filepath.Join(configDir, "apsu_config.json")
+	if _, err := os.Stat(primary + ".bak"); err != nil {
+		t.Fatalf("backup was not created: %v", err)
+	}
+	if err := os.WriteFile(primary, []byte("{corrupt"), 0600); err != nil {
+		t.Fatalf("failed to corrupt primary config: %v", err)
+	}
+
+	recovered, err := NewManager(configDir)
+	if err != nil {
+		t.Fatalf("NewManager() failed to recover from backup: %v", err)
+	}
+	cfg := recovered.GetConfig()
+	if cfg.ServerName != "Good Phone" || cfg.Port != 9000 {
+		t.Fatalf("recovered config = %+v, want previous backup state", cfg)
+	}
+	if data, err := os.ReadFile(primary); err != nil || strings.Contains(string(data), "corrupt") {
+		t.Fatalf("primary config was not restored: err=%v data=%q", err, string(data))
+	}
+}
+
+func TestUpdateDeviceLastUsedIsBatchedAndFlushed(t *testing.T) {
+	mgr := newTestManager(t)
+	if err := mgr.AddTrustedDevice("burst-token", "Desktop"); err != nil {
+		t.Fatalf("AddTrustedDevice() failed: %v", err)
+	}
+	hash := HashToken("burst-token")
+	saveCount := mgr.saveCount
+	for i := 0; i < 200; i++ {
+		mgr.UpdateDeviceLastUsed("burst-token")
+	}
+	if mgr.saveCount > saveCount+1 {
+		t.Fatalf("UpdateDeviceLastUsed() wrote %d times for a 200-request burst", mgr.saveCount-saveCount)
+	}
+	if !mgr.lastUsedDirty {
+		t.Fatal("last-used update was not marked dirty")
+	}
+	lastUsed := mgr.GetConfig().TrustedDevices[hash].LastUsed
+	if err := mgr.Flush(); err != nil {
+		t.Fatalf("Flush() failed: %v", err)
+	}
+	if mgr.lastUsedDirty {
+		t.Fatal("Flush() did not clear the dirty flag")
+	}
+	reloaded, err := NewManager(mgr.ConfigDir())
+	if err != nil {
+		t.Fatalf("NewManager() reload failed: %v", err)
+	}
+	if got := reloaded.GetConfig().TrustedDevices[hash].LastUsed; !got.Equal(lastUsed) {
+		t.Fatalf("persisted LastUsed = %v, want %v", got, lastUsed)
+	}
+}
+
 func TestConfigRoundTrip(t *testing.T) {
 	mgr := newTestManager(t)
 	folderPath := filepath.Join(t.TempDir(), "Docs")
@@ -116,6 +178,16 @@ func TestConfigRoundTrip(t *testing.T) {
 	}
 	if dev.DeviceName != "Desktop" || dev.TokenHash != hash {
 		t.Fatalf("reloaded device = %#v", dev)
+	}
+}
+
+func TestAddFolderRejectsCaseInsensitiveDuplicateName(t *testing.T) {
+	mgr := newTestManager(t)
+	if _, err := mgr.AddFolder("Docs", filepath.Join(t.TempDir(), "Docs")); err != nil {
+		t.Fatalf("AddFolder(Docs) failed: %v", err)
+	}
+	if _, err := mgr.AddFolder("docs", filepath.Join(t.TempDir(), "docs")); err == nil {
+		t.Fatal("AddFolder(docs) accepted a case-insensitive duplicate name")
 	}
 }
 
