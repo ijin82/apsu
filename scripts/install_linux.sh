@@ -171,6 +171,9 @@ install_extension() {
     rm -rf "${EXT_DIR}"
     mkdir -p "${EXT_DIR}"
     cp -R "${ROOT_DIR}/gnome-extension/"* "${EXT_DIR}/"
+    if [ -x "${ROOT_DIR}/scripts/build_gnome_translations.sh" ]; then
+        "${ROOT_DIR}/scripts/build_gnome_translations.sh" "${EXT_DIR}" || true
+    fi
     print_success "GNOME extension files copied to ${EXT_DIR}"
 
     # Enable/reload the extension when the Shell already knows this UUID.

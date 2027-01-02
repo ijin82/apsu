@@ -18,6 +18,8 @@ cd "${ROOT_DIR}"
 NON_LATIN='(?=\p{L})[\p{Cyrillic}\p{Greek}\p{Arabic}\p{Hebrew}\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Devanagari}\p{Thai}]'
 LOCALE_FILE_RE='^android/app/src/main/res/values-[^/]+/strings\.xml$'
 LOCALE_STRING_RE='^[[:space:]]*<string([[:space:]][^>]*)?>.*</string>[[:space:]]*$'
+LOCALE_PO_RE='^gnome-extension/po/[^/]+\.po$'
+LOCALE_PO_STRING_RE='^[[:space:]]*msgstr([[:space:]].*)?$'
 
 status=0
 
@@ -31,6 +33,10 @@ while IFS= read -r -d '' file; do
         content="${match#*:}"
 
         if [[ "${file}" =~ ${LOCALE_FILE_RE} ]] && [[ "${content}" =~ ${LOCALE_STRING_RE} ]]; then
+            continue
+        fi
+
+        if [[ "${file}" =~ ${LOCALE_PO_RE} ]] && [[ "${content}" =~ ${LOCALE_PO_STRING_RE} ]]; then
             continue
         fi
 

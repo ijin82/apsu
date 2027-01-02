@@ -74,6 +74,9 @@ echo "=========================================================="
 ARCHIVE_BASENAME="${UUID}.shell-extension.zip"
 TARGET_ZIP="${OUT_DIR}/${ARCHIVE_BASENAME}"
 
+# Compile gettext catalogs into locale/ before packaging.
+"${SCRIPT_DIR}/build_gnome_translations.sh" "${EXT_DIR}"
+
 # 2. Package extension using gnome-extensions pack if available, otherwise zip fallback
 if command -v gnome-extensions >/dev/null 2>&1; then
     print_info "Using official 'gnome-extensions pack' utility..."
@@ -88,6 +91,9 @@ else
         FILES_TO_PACK=(metadata.json extension.js helpers.js org.apsu.Daemon.xml)
         if [ -f stylesheet.css ]; then
             FILES_TO_PACK+=(stylesheet.css)
+        fi
+        if [ -d locale ]; then
+            FILES_TO_PACK+=(locale)
         fi
         zip -q -r "${TARGET_ZIP}" "${FILES_TO_PACK[@]}"
     )

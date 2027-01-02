@@ -14,14 +14,18 @@ Wi-Fi file-sharing and one-way folder-sync utility for Android and Linux GNOME.
   `scripts/`, and every Markdown file.
 - **Localized UI resources are the only exception.** Strings in
   `android/app/src/main/res/values-ru/strings.xml` (and any future locale-specific
-  resource directory) may be written in that locale's language. Code comments inside
-  those files must still be in English.
-- **Russian is a first-class supported UI language for the Android app and MUST be
-  preserved.** Do not remove `values-ru/strings.xml`, the in-app language switcher,
-  or Russian translations. Every new or changed user-visible Android string must be
-  added to both `values/strings.xml` (English) and `values-ru/strings.xml` (Russian)
-  in the same change; missing translations are a regression. Russian UI text is
-  allowed only inside localization resources, never in code, comments, or docs.
+  resource directory) and `msgstr` entries in `gnome-extension/po/*.po` may be
+  written in that locale's language. Code comments inside those files must still be
+  in English.
+- **Russian is a first-class supported UI language for the Android app and the GNOME
+  extension and MUST be preserved.** Do not remove `values-ru/strings.xml`, the
+  in-app language switcher, `gnome-extension/po/ru.po`, or the extension's
+  `gettext` calls. Every new or changed user-visible Android string must be added
+  to both `values/strings.xml` (English) and `values-ru/strings.xml` (Russian) in
+  the same change; every new or changed user-visible GNOME extension string must
+  use `gettext`/`_t` and have a corresponding `ru.po` entry. Missing translations
+  are a regression. Russian UI text is allowed only inside localization resources,
+  never in code, comments, or docs.
 - **All user-visible Android text must use string resources**, not hardcoded
   literals, and a corresponding entry must exist in every supported locale.
 - English is the default documentation language. Do not add Russian prose outside
@@ -49,7 +53,7 @@ Rules:
   into the Go packages, and do not put WebDAV/TLS business logic in the UI layers.
 - **A protocol or D-Bus/WebDAV API change must be applied consistently across all
   affected components** (`core/`, `cli/`, `android/`, `gnome-extension/`). Update the
-  D-Bus interface XML in `gnome-extension/extension.js`, the CLI D-Bus service in
+  D-Bus interface XML in `gnome-extension/org.apsu.Daemon.xml`, the CLI D-Bus service in
   `cli/internal/dbus/`, the Android JNI bridge, and the Go HTTP handlers together.
 - Preserve compatibility with existing on-disk configuration where practical:
   Android writes `folders`, `server_name`, and `trusted_devices` to its config JSON;

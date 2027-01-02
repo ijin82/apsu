@@ -1,0 +1,272 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: apsu\n"
+"PO-Revision-Date: 2027-01-02 00:00+0000\n"
+"Last-Translator: Apsu Contributors\n"
+"Language-Team: Russian\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "    ⏏ Unmount"
+msgstr "    ⏏ Размонтировать"
+
+msgid "    ⏳ Sync in progress..."
+msgstr "    ⏳ Идёт синхронизация..."
+
+msgid "    ⚙️ Sync Settings..."
+msgstr "    ⚙️ Настройки синхронизации..."
+
+msgid "    📂 Open in Files"
+msgstr "    📂 Открыть в файлах"
+
+msgid "    🔄 Re-pair Phone..."
+msgstr "    🔄 Переподключить телефон..."
+
+msgid "    🔄 Sync Now"
+msgstr "    🔄 Синхронизировать"
+
+msgid "    🔗 Mount"
+msgstr "    🔗 Подключить"
+
+msgid "    🤝 Pair Phone..."
+msgstr "    🤝 Подключить телефон..."
+
+msgid "Activity"
+msgstr "Действие"
+
+msgid "Browse..."
+msgstr "Обзор..."
+
+msgid "Cancel"
+msgstr "Отмена"
+
+msgid "Cannot map '{path}'. Protected system paths and home directories cannot be synced."
+msgstr "Нельзя сопоставить «{path}». Защищённые системные пути и домашние каталоги нельзя синхронизировать."
+
+msgid "Clear History"
+msgstr "Очистить историю"
+
+msgid "Close"
+msgstr "Закрыть"
+
+msgid "Connection lost"
+msgstr "Соединение потеряно"
+
+msgid "Created file"
+msgstr "Создан файл"
+
+msgid "Created folder"
+msgstr "Создана папка"
+
+msgid "Daemon not running. Turn on apsu first."
+msgstr "Служба не запущена. Сначала включите apsu."
+
+msgid "Daemon stopped"
+msgstr "Служба остановлена"
+
+msgid "Deleted file"
+msgstr "Удалён файл"
+
+msgid "Deleted folder"
+msgstr "Удалена папка"
+
+msgid "Desktop connection lost"
+msgstr "Соединение с компьютером потеряно"
+
+msgid "Don't sync"
+msgstr "Не синхронизировать"
+
+msgid "Enter the 6-digit PIN displayed on your phone:"
+msgstr "Введите 6-значный PIN, показанный на телефоне:"
+
+msgid "Error"
+msgstr "Ошибка"
+
+msgid "Failed to retrieve sync folders from phone. Ensure phone is online and paired."
+msgstr "Не удалось получить папки синхронизации с телефона. Убедитесь, что телефон в сети и сопряжён."
+
+msgid "Folder picker requires zenity; install it or type the path manually."
+msgstr "Для выбора папки нужен zenity; установите его или введите путь вручную."
+
+msgid "Info"
+msgstr "Сведения"
+
+msgid "Loading syncable folders from phone..."
+msgstr "Загрузка папок синхронизации с телефона..."
+
+msgid "Local Wi-Fi file sync"
+msgstr "Локальная синхронизация файлов по Wi-Fi"
+
+msgid "Map each phone sync folder to a desktop source folder (Desktop ➔ Phone One-Way Sync):"
+msgstr "Сопоставьте каждую папку синхронизации телефона с исходной папкой на компьютере (односторонняя синхронизация ПК ➔ телефон):"
+
+msgid "Mounted"
+msgstr "Подключено"
+
+msgid "No device selected. Pair or discover a phone first."
+msgstr "Устройство не выбрано. Сначала сопрягите телефон или найдите его в сети."
+
+msgid "No devices detected on Wi-Fi"
+msgstr "Устройства в Wi-Fi не найдены"
+
+msgid "No sync sessions recorded yet."
+msgstr "Сеансов синхронизации пока нет."
+
+msgid "No syncable folders found on phone. In the phone app, enable \"Syncable folder\" when sharing a folder."
+msgstr "На телефоне не найдено папок для синхронизации. В приложении на телефоне включите «Папка для синхронизации» при открытии доступа к папке."
+
+msgid "Not synced (click Browse or type path)"
+msgstr "Не синхронизируется (нажмите «Обзор» или введите путь)"
+
+msgid "Off"
+msgstr "Выкл."
+
+msgid "Offline"
+msgstr "Не в сети"
+
+msgid "PIN code (e.g. 123456)"
+msgstr "PIN-код (например, 123456)"
+
+msgid "PIN must be exactly 6 digits"
+msgstr "PIN должен состоять ровно из 6 цифр"
+
+msgid "Pair"
+msgstr "Сопрячь"
+
+msgid "Pair with Phone"
+msgstr "Сопряжение с телефоном"
+
+msgid "Pair with {name}"
+msgstr "Сопряжение с {name}"
+
+msgid "Pairing Required"
+msgstr "Требуется сопряжение"
+
+msgid "Pairing failed. Check PIN."
+msgstr "Не удалось сопрячь. Проверьте PIN."
+
+msgid "Pairing..."
+msgstr "Сопряжение..."
+
+msgid "Phone"
+msgstr "Телефон"
+
+msgid "Phone Target: {name}"
+msgstr "Папка на телефоне: {name}"
+
+msgid "Ready"
+msgstr "Готово"
+
+msgid "Save"
+msgstr "Сохранить"
+
+msgid "Searching for phone on Wi-Fi..."
+msgstr "Поиск телефона в Wi-Fi..."
+
+msgid "Searching..."
+msgstr "Поиск..."
+
+msgid "Select desktop source folder for {folder}"
+msgstr "Выберите исходную папку на компьютере для {folder}"
+
+msgid "Status: Off"
+msgstr "Статус: выкл."
+
+msgid "Successfully paired with {name}!"
+msgstr "Сопряжение с {name} выполнено!"
+
+msgid "Sync"
+msgstr "Синхронизация"
+
+msgid "Sync History"
+msgstr "История синхронизации"
+
+msgid "Sync Settings - {name}"
+msgstr "Настройки синхронизации — {name}"
+
+msgid "Sync completed"
+msgstr "Синхронизация завершена"
+
+msgid "Sync completed with warnings"
+msgstr "Синхронизация завершена с ошибками"
+
+msgid "Sync failed"
+msgstr "Ошибка синхронизации"
+
+msgid "Sync folder settings saved."
+msgstr "Настройки папок синхронизации сохранены."
+
+msgid "Sync in progress"
+msgstr "Идёт синхронизация"
+
+msgid "Sync interrupted"
+msgstr "Синхронизация прервана"
+
+msgid "Sync skipped"
+msgstr "Синхронизация пропущена"
+
+msgid "Unknown error"
+msgstr "Неизвестная ошибка"
+
+msgid "Unpaired"
+msgstr "Не сопряжено"
+
+msgid "Updated file"
+msgstr "Обновлён файл"
+
+msgid "apsu Error"
+msgstr "Ошибка apsu"
+
+msgid "apsu Warning"
+msgstr "Предупреждение apsu"
+
+msgid "apsu for Android"
+msgstr "apsu для Android"
+
+msgid "apsu • Connection lost"
+msgstr "apsu • Соединение потеряно"
+
+msgid "apsu • Mounted"
+msgstr "apsu • Подключено"
+
+msgid "apsu • Pairing Required"
+msgstr "apsu • Требуется сопряжение"
+
+msgid "apsu • Ready"
+msgstr "apsu • Готово"
+
+msgid "apsu • Searching Wi-Fi..."
+msgstr "apsu • Поиск в Wi-Fi..."
+
+msgid "apsu • {online}/{total} Online"
+msgstr "apsu • {online}/{total} в сети"
+
+msgid "{name} ({ip}:{port}) - Mounted"
+msgstr "{name} ({ip}:{port}) — подключено"
+
+msgid "{name} ({ip}:{port}) - Pairing Required"
+msgstr "{name} ({ip}:{port}) — требуется сопряжение"
+
+msgid "{name} ({ip}:{port}) - Ready"
+msgstr "{name} ({ip}:{port}) — готово"
+
+msgid "⏏ Unmount Phone"
+msgstr "⏏ Размонтировать телефон"
+
+msgid "📂 Open in File Manager"
+msgstr "📂 Открыть в файловом менеджере"
+
+msgid "📜 Sync History..."
+msgstr "📜 История синхронизации..."
+
+msgid "📱 {name} ({ip}) • {status}"
+msgstr "📱 {name} ({ip}) • {status}"
+
+msgid "🔗 Mount Phone"
+msgstr "🔗 Подключить телефон"
+
+msgid "🤝 Pair Phone..."
+msgstr "🤝 Подключить телефон..."

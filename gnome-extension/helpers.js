@@ -24,6 +24,16 @@ function parseJsonArray(text) {
     }
 }
 
+export function formatText(template, values) {
+    return template.replace(/\{(\w+)\}/g, (match, key) =>
+        Object.prototype.hasOwnProperty.call(values, key) ? String(values[key]) : match
+    );
+}
+
+function translate(t, text) {
+    return typeof t === 'function' ? t(text) : text;
+}
+
 export function parseDevicesJson(jsonText) {
     return parseJsonArray(jsonText);
 }
@@ -57,48 +67,50 @@ export function getSyncStatusKey(status) {
     }
 }
 
-export function getSyncStatusLabel(status) {
+export function getSyncStatusLabel(status, t = null) {
+    const tr = text => translate(t, text);
     switch (getSyncStatusKey(status)) {
         case 'completed':
-            return 'Sync completed';
+            return tr('Sync completed');
         case 'warning':
-            return 'Sync completed with warnings';
+            return tr('Sync completed with warnings');
         case 'failed':
-            return 'Sync failed';
+            return tr('Sync failed');
         case 'skipped':
-            return 'Sync skipped';
+            return tr('Sync skipped');
         case 'interrupted':
-            return 'Sync interrupted';
+            return tr('Sync interrupted');
         case 'active':
-            return 'Sync in progress';
+            return tr('Sync in progress');
         default:
-            return 'Sync';
+            return tr('Sync');
     }
 }
 
-export function getSyncEventLabel(kind) {
+export function getSyncEventLabel(kind, t = null) {
+    const tr = text => translate(t, text);
     switch (kind) {
         case 'file_create':
-            return 'Created file';
+            return tr('Created file');
         case 'file_update':
-            return 'Updated file';
+            return tr('Updated file');
         case 'file_delete':
-            return 'Deleted file';
+            return tr('Deleted file');
         case 'dir_create':
-            return 'Created folder';
+            return tr('Created folder');
         case 'dir_delete':
-            return 'Deleted folder';
+            return tr('Deleted folder');
         case 'info':
-            return 'Info';
+            return tr('Info');
         case 'file_create_error':
         case 'file_update_error':
         case 'file_delete_error':
         case 'dir_create_error':
         case 'dir_delete_error':
         case 'temp_delete_error':
-            return 'Error';
+            return tr('Error');
         default:
-            return 'Activity';
+            return tr('Activity');
     }
 }
 
@@ -159,12 +171,14 @@ export function getQuickToggleState(
     phonePort,
     isMounted,
     isPaired = false,
-    connectionLost = false
+    connectionLost = false,
+    t = null
 ) {
+    const tr = text => translate(t, text);
     if (!active) {
         return {
-            subtitle: 'Off',
-            statusLabel: 'Daemon stopped',
+            subtitle: tr('Off'),
+            statusLabel: tr('Daemon stopped'),
             pairAction: false,
             mountAction: false,
             openAction: false,
@@ -173,8 +187,8 @@ export function getQuickToggleState(
     }
     if (connectionLost) {
         return {
-            subtitle: 'Connection lost',
-            statusLabel: 'Desktop connection lost',
+            subtitle: tr('Connection lost'),
+            statusLabel: tr('Desktop connection lost'),
             pairAction: false,
             mountAction: false,
             openAction: false,
@@ -185,8 +199,12 @@ export function getQuickToggleState(
     const pairAction = Boolean(phoneFound && !isMounted && !isPaired);
     if (isMounted) {
         return {
-            subtitle: 'Mounted',
-            statusLabel: `${phoneName} (${phoneIP}:${phonePort}) - Mounted`,
+            subtitle: tr('Mounted'),
+            statusLabel: formatText(tr('{name} ({ip}:{port}) - Mounted'), {
+                name: phoneName,
+                ip: phoneIP,
+                port: phonePort,
+            }),
             pairAction,
             mountAction: false,
             openAction: true,
@@ -196,8 +214,12 @@ export function getQuickToggleState(
     if (phoneFound) {
         if (isPaired) {
             return {
-                subtitle: phoneName || 'Ready',
-                statusLabel: `${phoneName} (${phoneIP}:${phonePort}) - Ready`,
+                subtitle: phoneName || tr('Ready'),
+                statusLabel: formatText(tr('{name} ({ip}:{port}) - Ready'), {
+                    name: phoneName,
+                    ip: phoneIP,
+                    port: phonePort,
+                }),
                 pairAction,
                 mountAction: true,
                 openAction: false,
@@ -205,8 +227,12 @@ export function getQuickToggleState(
             };
         }
         return {
-            subtitle: 'Pairing Required',
-            statusLabel: `${phoneName} (${phoneIP}:${phonePort}) - Pairing Required`,
+            subtitle: tr('Pairing Required'),
+            statusLabel: formatText(tr('{name} ({ip}:{port}) - Pairing Required'), {
+                name: phoneName,
+                ip: phoneIP,
+                port: phonePort,
+            }),
             pairAction,
             mountAction: false,
             openAction: false,
@@ -214,8 +240,8 @@ export function getQuickToggleState(
         };
     }
     return {
-        subtitle: 'Searching...',
-        statusLabel: 'Searching for phone on Wi-Fi...',
+        subtitle: tr('Searching...'),
+        statusLabel: tr('Searching for phone on Wi-Fi...'),
         pairAction: false,
         mountAction: false,
         openAction: false,
@@ -242,45 +268,54 @@ export function getIndicatorIconState({isSyncing = false, anyMounted = false, an
     return {iconName: 'phone-symbolic', styleClass: 'apsu-indicator-offline'};
 }
 
-export function getPanelHeaderText(devices = []) {
+export function getPanelHeaderText(devices = [], t = null) {
+    const tr = text => translate(t, text);
     const list = Array.isArray(devices)
         ? devices.filter(device => device && typeof device === 'object')
         : [];
     const onlineCount = list.filter(device => device.isOnline).length;
     if (list.length > 1) {
-        return `apsu • ${onlineCount}/${list.length} Online`;
+        return formatText(tr('apsu • {online}/{total} Online'), {
+            online: onlineCount,
+            total: list.length,
+        });
     }
     if (list.some(device => device.isMounted)) {
-        return 'apsu • Mounted';
+        return tr('apsu • Mounted');
     }
     if (onlineCount === 0 && list.some(device => !device.isOnline && device.lastSeen)) {
-        return 'apsu • Connection lost';
+        return tr('apsu • Connection lost');
     }
     if (onlineCount > 0) {
         const anyPaired = list.some(device => device.isOnline && device.isPaired);
-        return anyPaired ? 'apsu • Ready' : 'apsu • Pairing Required';
+        return anyPaired ? tr('apsu • Ready') : tr('apsu • Pairing Required');
     }
-    return 'apsu • Searching Wi-Fi...';
+    return tr('apsu • Searching Wi-Fi...');
 }
 
-export function getDeviceStatusLabel(device) {
+export function getDeviceStatusLabel(device, t = null) {
+    const tr = text => translate(t, text);
     if (!device || typeof device !== 'object') {
-        return 'Offline';
+        return tr('Offline');
     }
     if (!device.isOnline && device.connectionState === 'disconnected') {
-        return 'Connection lost';
+        return tr('Connection lost');
     }
     if (device.isMounted) {
-        return 'Mounted';
+        return tr('Mounted');
     }
     if (device.isOnline) {
-        return device.isPaired ? 'Ready' : 'Unpaired';
+        return device.isPaired ? tr('Ready') : tr('Unpaired');
     }
-    return 'Offline';
+    return tr('Offline');
 }
 
-export function getDeviceHeaderTitle(device) {
-    return `📱 ${device.name} (${device.ip}) • ${getDeviceStatusLabel(device)}`;
+export function getDeviceHeaderTitle(device, t = null) {
+    return formatText(translate(t, '📱 {name} ({ip}) • {status}'), {
+        name: device.name,
+        ip: device.ip,
+        status: getDeviceStatusLabel(device, t),
+    });
 }
 
 export function isDeviceSyncing(device, syncingDevices) {

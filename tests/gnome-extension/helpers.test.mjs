@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {
     buildDavUri,
     cleanSyncPath,
+    formatText,
     getDefaultProtectedSyncPolicy,
     getDeviceHeaderTitle,
     getDeviceStatusLabel,
@@ -336,6 +337,22 @@ test('sync status and event vocabulary maps every shared code', () => {
     for (const [kind, label] of Object.entries(events)) {
         assert.equal(getSyncEventLabel(kind), label);
     }
+});
+
+test('helpers accept an injected translator and format placeholders', () => {
+    const t = text => `[${text}]`;
+    assert.equal(
+        getQuickToggleState(false, false, '', '', 0, false, false, false, t).subtitle,
+        '[Off]'
+    );
+    assert.equal(
+        getPanelHeaderText([{isOnline: true}, {isOnline: false}], t),
+        '[apsu • 1/2 Online]'
+    );
+    assert.equal(getDeviceStatusLabel({isOnline: true, isPaired: true}, t), '[Ready]');
+    assert.equal(getSyncStatusLabel('completed', t), '[Sync completed]');
+    assert.equal(getSyncEventLabel('file_create', t), '[Created file]');
+    assert.equal(formatText(t('Name: {name}'), {name: 'Phone'}), '[Name: Phone]');
 });
 
 test('sync mapping helpers protect root and home paths', () => {

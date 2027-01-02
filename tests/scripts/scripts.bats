@@ -15,6 +15,9 @@
     [ "$status" -eq 0 ]
     [[ "$output" == *"helpers.js"* ]]
     [[ "$output" == *"org.apsu.Daemon.xml"* ]]
+    if command -v msgfmt >/dev/null 2>&1; then
+        [[ "$output" == *"apsu.mo"* ]]
+    fi
     rm -rf "$tmpdir"
 }
 

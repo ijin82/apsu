@@ -18,6 +18,7 @@ This extension connects GNOME Shell and the Nautilus file manager to your Androi
 - **One-Click Nautilus Mount:** Mounts phone storage via GVfs (`gio mount`) and opens folders directly in Nautilus.
 - **Folder Sync Integration:** View synchronization status and trigger one-way folder sync (Desktop &rarr; Phone).
 - **Service Management:** Start, stop, or restart the background `apsu` D-Bus daemon directly from GNOME Quick Settings.
+- **Localization:** English and Russian UI strings, including the panel menu, Quick Settings tile, dialogs, and sync-history presentation.
 
 ---
 
@@ -28,6 +29,7 @@ The GNOME Shell extension serves as the desktop graphical frontend. To function,
 1. **Apsu Android App:** Running on your Android phone (sharing selected folders).
 2. **Apsu Linux CLI Daemon:** Running as a systemd user session service (`apsu daemon`, providing the `org.apsu.Daemon` D-Bus interface).
 3. **`zenity` (optional):** used by the Sync Settings folder picker. Without it, type the local source path manually; the rest of the extension works normally.
+4. **`gettext` (`msgfmt`, build-time only):** compiles `po/*.po` into the `locale/` catalogs bundled with the extension. Runtime installations only need the compiled `.mo` files.
 
 For full installation of the desktop daemon and CLI, see the [main project instructions](https://github.com/ijin82/apsu).
 
@@ -44,6 +46,7 @@ mkdir -p "${EXT_DIR}"
 
 # Copy extension files
 cp -r metadata.json extension.js helpers.js stylesheet.css org.apsu.Daemon.xml "${EXT_DIR}/"
+./scripts/build_gnome_translations.sh "${EXT_DIR}"
 
 # Enable the extension
 gnome-extensions enable apsu@ijin82.github.com
@@ -72,8 +75,10 @@ gnome-extensions pack --force --out-dir=.. .
 ## Development & Tests
 
 Pure extension logic (D-Bus result/JSON parsing, state/icon selection, DAV URI
-construction, sync-mapping validation) lives in `helpers.js`, separate from the
-GNOME Shell widgets. Run the helper tests with Node:
+construction, sync-mapping validation, status/event labels) lives in `helpers.js`,
+separate from the GNOME Shell widgets. Helpers accept an optional translator and
+default to English, so they stay translation-agnostic and testable. Run the helper
+tests with Node:
 
 ```bash
 node --test tests/gnome-extension/helpers.test.mjs

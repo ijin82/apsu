@@ -2,6 +2,7 @@
   "name": "apsu",
   "description": "apsu: Android Phone Sync Utility for GNOME & Nautilus",
   "uuid": "apsu@ijin82.github.com",
+  "gettext-domain": "apsu",
   "shell-version": [
     "45",
     "46",
