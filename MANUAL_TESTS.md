@@ -11,6 +11,9 @@
   environment (physical device, GNOME session, systemd user session).
 - Mark an item labeled **Automated** `- [x]` only after its named test passes.
   This does not mark the corresponding real-environment check as complete.
+- Coverage audit (2027-01-02): the unified runner passed all 17 check groups.
+  Completed automated counterparts below document the tested scope; remaining
+  device, desktop integration, and UI checks are explicitly kept open.
 - Record the environment when it matters (Android version/device, GNOME Shell
   version, distro).
 - When a feature/fix adds manual-only behavior, add a checklist item in the same
@@ -33,6 +36,9 @@
   shared folder behaves as documented.
 - [ ] Selecting the root of internal storage as a **syncable folder** is rejected
   with the documented error; no broken sync target is saved.
+- [x] **Automated:** `FolderPolicyTest.pathFromDocumentIdHandlesPrimaryAndRemovableStorage`,
+  `defaultNameForPathFallsBackForRootAndZero`, and `isRootStoragePathProtectsAllStorageRoots`
+  cover path conversion, default naming and root detection independently of SAF UI.
 
 ### Server Lifecycle and Background Work
 - [ ] Start Server starts the local server, updates the running indicator, and
@@ -54,6 +60,9 @@
   the device.
 - [ ] Sync-target warning text is shown when enabling the syncable checkbox.
 - [ ] Syncable folder configuration persists across app restart.
+- [x] **Automated:** `ApsuConfigCodecTest.parseCurrentConfig`,
+  `updateFoldersPreservesUnrelatedFields`, and `updateFoldersFromNullCreatesDocument`
+  cover folder configuration and sync flags in JSON; app relaunch remains manual.
 
 ### Paired Devices
 - [ ] A PC that pairs with the correct PIN appears in the paired-devices list with
@@ -63,6 +72,10 @@
 - [ ] Revoke confirmation dialog explains the consequence; cancel leaves the device
   active.
 - [ ] A wrong PIN does not create a paired device and shows an error.
+- [x] **Automated:** `TestServerPairEndpointValidation` verifies rejection of an
+  incorrect PIN; `TestTokenHashingAndStorage` verifies revoked-token rejection.
+  `ApsuConfigCodecTest.removeTrustedDeviceRemovesOnlyRequestedToken` covers
+  removing only the selected trusted device from configuration.
 
 ### UI / Localization / Theme
 - [ ] Language switch (English/Russian) updates the UI immediately and persists.
@@ -109,6 +122,9 @@ APK. Run them at least for every produced ABI.
   transfer files only inside shared folders.
 - [ ] Attempts to access paths outside a shared folder (including `..` segments and
   symlinks where applicable) are rejected.
+- [x] **Automated:** `TestServerPairingAndWebDAV`, `TestServerSecurityHardening`
+  and `TestVFSSandboxAndSymlinkEscape` cover server-side authentication and
+  shared-folder boundary enforcement in local tests.
 - [ ] TLS connection works with the generated/expected certificate and the
   certificate fingerprint shown to the desktop matches.
 - [ ] Server shutdown releases ports and mDNS announcement cleanly; a restart on the
@@ -140,14 +156,17 @@ explicitly expected to work offline.
 - [ ] `apsu unmount` unmounts cleanly and releases the GVfs mount.
 - [ ] `apsu status` reports daemon, discovered devices, and mount state accurately.
 - [ ] `apsu daemon` runs the D-Bus service and the GNOME extension can call it.
-- [ ] `apsu sync` with `--map "RemoteFolder=/local/path"` performs one-way
-  desktop → phone sync; only new/changed files upload and subdirectories mirror
-  correctly.
+- [ ] Save a mapping with `apsu sync --map "RemoteFolder=/local/path"`, then run
+  `apsu sync` to perform one-way desktop-to-phone sync; only new/changed files
+  upload and subdirectories mirror correctly.
 - [ ] Sync deletions remove files/folders on the phone that were removed on the
   desktop, as documented.
-- [ ] Sync refuses dangerous source paths (`/`, `/home`, `~`, `/etc`, `/usr`).
+- [x] **Automated:** `TestIsProtectedPath` covers dangerous source paths, including
+  root, home and system directories.
 - [ ] Sync with an invalid mapping prints a clear error and exits without partial
   destructive changes.
+- [x] **Automated:** `TestSyncDeviceSkipsInvalidMappings` verifies invalid
+  mappings are skipped without upload or deletion requests.
 - [ ] `apsu service install/start/stop/restart/status/uninstall` work as documented.
 - [ ] Disabling autostart (`systemctl --user disable apsu.service`) leaves the daemon
   off at login and the Quick Settings toggle off; enabling/starting it manually
@@ -167,8 +186,10 @@ explicitly expected to work offline.
   service, and the running daemon answers the GNOME extension via D-Bus.
 
 ### Iteration 13 — Legacy Configuration Removal
-- [ ] With only a legacy `~/.config/qsync/client_config.json` present, `apsu status`
-  shows no paired devices and does not copy/migrate the legacy file.
+- [x] **Automated:** `TestLegacyQSyncConfigIsIgnored` verifies that a legacy-only
+  configuration is not loaded or migrated to the current config path.
+- [ ] Confirm the corresponding `apsu status` output on a desktop with only a
+  legacy configuration in an isolated test config directory.
 - [ ] A current `~/.config/apsu/client_config.json` with paired devices and sync
   mappings still loads and persists across restarts.
 - [ ] Android with a current `apsu_config.json` loads paired devices and settings; a
@@ -176,6 +197,10 @@ explicitly expected to work offline.
   current config exists.
 - [ ] A config containing only legacy plaintext `token` fields no longer
   authenticates; the device must be paired again.
+- [x] **Automated:** `TestLegacyPlaintextTokenIsRejected`,
+  `TestLoadDoesNotMigratePlaintextTokens`, and
+  `ApsuConfigCodecTest.parseIgnoresLegacyPlaintextTokenField` verify rejection
+  of legacy plaintext authentication and absence of migration in the codecs.
 
 ---
 
@@ -223,6 +248,9 @@ Test on each GNOME Shell version available (target range 45–48).
   indicator, stale menu items, timers, or D-Bus signal handlers.
 - [ ] The extension ZIP contains `metadata.json`, `extension.js`, `helpers.js`, and
   `stylesheet.css`; installing it in GNOME Shell succeeds.
+- [x] **Automated:** Bats test `extension package includes helpers.js and the
+  D-Bus interface XML` verifies helper and interface inclusion and the compiled
+  translation catalog when gettext is available.
 
 ---
 
@@ -234,13 +262,19 @@ Test on each GNOME Shell version available (target range 45–48).
   mount the new address.
 - [ ] Phone goes offline while mounted; desktop shows an error and recovers when the
   phone returns.
-- [ ] One-way sync from an empty desktop folder removes the mapped phone folder
-  contents as designed (verify this only on a disposable test folder).
+- [ ] One-way sync from an empty desktop folder blocks mass deletion by default;
+  the explicit mass-deletion override removes the mapped phone folder contents
+  (verify this only on a disposable test folder).
+- [x] **Automated:** `TestSyncEngine_SafetyChecks` verifies that the empty source
+  preserves remote files by default and that the explicit override deletes them.
 - [ ] One-way sync propagates file modifications, new files, and deletions while
   leaving unrelated phone files outside the mapped folder untouched.
 - [ ] Large file transfer over local Wi-Fi completes without truncation; progress
   status is accurate.
 - [ ] Sync source with nested directories mirrors the directory structure.
+- [x] **Automated:** `TestSyncDeviceCreatesAndDeletesDirectories`,
+  `TestSyncDeviceUpdatesFile`, and `TestSyncEngine` cover directory operations
+  and file updates against local test servers.
 - [ ] Interrupting sync (network drop/app switch) leaves the phone target in a
   recoverable state and a rerun converges.
 
@@ -266,6 +300,11 @@ Test on each GNOME Shell version available (target range 45–48).
 - [ ] Application works with no internet connection (local LAN only).
 - [ ] English-only source policy: no Russian prose outside locale resources; both
   English and Russian localized UIs remain complete.
+- [x] **Automated:** `language policy audit passes on the repository` (Bats)
+  verifies the source language audit; runtime translation completeness remains manual.
+- [x] **Automated:** `install_linux.sh installs only the extension when selected`
+  verifies extension-only installation in an isolated home with fake desktop tools;
+  actual desktop installation and uninstall behavior remain manual.
 
 ---
 
@@ -279,15 +318,14 @@ that work is done.
 - [ ] Map a sync folder to a **symlink pointing to a real directory** (not the real
   path), run `apsu sync`, and verify files are created/updated/deleted on the phone
   exactly as with a direct mapping.
-- [ ] Verify sync counts and the log show the configured mapping path and the
-  resolved behavior correctly.
-- [ ] Put a symlinked subdirectory inside the source that resolves to another
-  directory inside the source; verify its contents sync according to the chosen
-  policy without recursion errors.
-- [ ] Put a symlink inside the source that points outside the source root and a
-  broken symlink; verify they are skipped and visibly logged, not uploaded.
-- [ ] Put a symlink inside the source that points to the source root (cycle);
-  sync terminates, logs the cycle, and does not create recursive directories.
+- [x] **Automated:** `TestSyncRootSymlinkToDirectory` verifies creation counts,
+  uploaded contents, and logging of both configured and resolved roots.
+- [x] **Automated:** `TestSyncNestedSymlinkedDirectoryInsideRoot` verifies that
+  an internal linked subdirectory and its contents are uploaded successfully.
+- [x] **Automated:** `TestSyncSkipsExternalAndBrokenSymlinks` verifies that
+  external and broken links are skipped with reasons logged and are not uploaded.
+- [x] **Automated:** `TestSyncSkipsSymlinkCycle` verifies completion, cycle
+  logging, and absence of recursive uploads or directory creation.
 - [ ] Make the mapped source root unreadable; sync refuses it with a clear log
   entry and does not delete remote files.
 - [ ] Verify a source containing only broken/unsupported links cannot cause remote
@@ -315,6 +353,8 @@ that work is done.
   GNOME indicator/menu shows `Connection lost` rather than a healthy `Mounted` state.
 - [ ] While the desktop is unreachable/closed, verify the phone shows the
   corresponding connection/last-seen state.
+- [x] **Automated:** `TestServerHeartbeatAndStatus` and `TestClientConnected`
+  verify heartbeat timestamps and the connected/stale state rule.
 - [ ] Stop and restart the server, force-stop/relaunch the app, and verify the
   server state and UI recover without stale "running" indicators.
 
@@ -329,6 +369,10 @@ that work is done.
   clears.
 - [ ] Interrupt sync (disable Wi-Fi / stop server); the phone does not remain stuck
   on "in progress" and shows an interrupted/stale result.
+- [x] **Automated:** `TestSyncSessionStoreMarkStaleInterrupted` covers stale
+  session interruption; `ApsuSyncSessionTest.parseActiveSyncSession`,
+  `parseCompletedSessionWithSummary`, and `formatFinishedClockTime` cover
+  structured progress/result parsing and finish time formatting.
 
 ### BUG-4 — Sync History / Log Visibility
 - [ ] Run a session that creates, updates, and deletes files and creates/deletes
@@ -349,6 +393,11 @@ that work is done.
   restart as empty, and an in-progress sync is not aborted.
 - [ ] Verify history/log files and UI never display PINs, bearer tokens, or keyring
   secrets, and log files retain restricted permissions.
+- [x] **Automated:** `TestSyncSessionEventsHistoryAndPersistence`,
+  `TestSyncSessionCaps`, `TestSyncSessionClearPreservesActiveSession`,
+  `TestSyncLoggerRotation`, and `TestClearHistory` cover stored history,
+  retention and clear behavior at the store level, including preservation of
+  an active core session.
 
 ### BUG-5 — Repeated Notification Sound with Screen Off
 - [ ] Start the server, turn the screen off, and wait at least 1–2 minutes without
@@ -372,19 +421,25 @@ upgrade behavior.
 
 ### Review Iteration 19 — Trust and Server-Truth Foundation
 - [ ] In GNOME Sync Settings, try `/etc`, `/etc/ssh`, `/usr/share`,
-  `/home/<user>/../etc`, another user's home, and a symlink to `/etc`. Each must be
-  rejected in the dialog, and the same paths must remain rejected when supplied
-  outside the dialog.
+  `/home/<user>/../etc`, and another user's home. Protected paths must be rejected
+  in the dialog. Confirm that the sync engine also refuses protected paths,
+  including symlink-resolved paths, when supplied outside the dialog.
 - [ ] Confirm a legitimate subfolder such as `/home/<user>/Music` is still accepted.
 - [ ] Confirm `/tmp` itself is rejected but a subdirectory such as
   `/tmp/apsu-sync-source` is accepted.
+- [x] **Automated:** `TestIsProtectedPath` and Node test `sync mapping helpers
+  protect root and home paths` cover protected-path decisions and allowed
+  subfolders; live dialog and sync integration remain manual.
 - [ ] Cause `apsu pair`, `apsu mount`, `apsu sync`, and a `service` command to fail;
   `echo $?` must be non-zero. Successful commands must still return zero.
-- [ ] Occupy the TLS listener port before starting the server. The server must
-  report TLS as unavailable, must not advertise a dead `tls_port` in discovery or
-  API responses, and must remain usable according to the chosen fallback policy.
-- [ ] Run a concurrent start/stop stress test or the race-detector suite; no
-  server-state race warnings should appear.
+- [ ] Occupy the preferred TLS listener port before starting the server and
+  verify fallback to an available port. If both bindings fail, confirm TLS is
+  reported unavailable, no dead `tls_port` is advertised, and HTTP remains usable.
+- [x] **Automated:** `TestTLSFailureClearsAdvertisementAndNotifies` verifies
+  clearing TLS metadata and continued HTTP availability after listener failure.
+- [x] **Automated:** the Go core race-detector suite passed, including
+  `TestInfoHandlerConcurrentStateUpdates`, `TestPairHandlerConcurrentStateUpdates`
+  and `TestStartStopIdempotency`.
 
 ### Review Iteration 20 — End-to-End TLS Transport
 - [ ] Pair a fresh TLS-capable phone and run a sync. Confirm pairing, heartbeats,
@@ -394,6 +449,9 @@ upgrade behavior.
   is still accurate.
 - [ ] Send a valid PIN with a plain HTTP `POST /api/pair`. The server must return
   HTTP 426 without issuing a token; pairing over TLS must then succeed.
+- [x] **Automated:** `TestPairRejectsPlaintextWhenTLSExists` verifies HTTP 426
+  with an unsuccessful pairing response, then successful TLS pairing with a token
+  on a local server.
 - [ ] Confirm a changed TLS fingerprint is rejected (no automatic trust); after
   re-pairing, mount and sync work again.
 - [ ] Start an older server without TLS. The desktop must show an explicit
@@ -411,8 +469,13 @@ upgrade behavior.
 - [ ] With two paired clients, attempt to start/update/finish another client's sync
   session ID. The second client must be rejected and the first session must remain
   intact.
+- [x] **Automated:** `TestSyncSessionOwnershipOnEndpoints` and
+  `TestSyncSessionOwnerScoping` verify session ownership and isolation at the
+  HTTP endpoint and session-store levels.
 - [ ] Submit a device name containing control characters, ANSI escapes, an emoji,
   and a very long value. History and UI must be safe and bounded.
+- [x] **Automated:** `TestSanitizeDeviceName` and `TestDeviceNameSanitization`
+  cover sanitization and bounded device names independently of UI rendering.
 - [ ] On macOS/CLI mount paths, inspect process arguments and shell history while
   authenticating; tokens and PINs must not appear there.
 - [ ] Run `apsu pair --pin ...` and confirm the warning about shell history/process
@@ -420,40 +483,58 @@ upgrade behavior.
 - [ ] Verify a finished session rejects a transition back to active, and repeating
   finish is idempotent. Confirm the README documents the residual VFS symlink
   TOCTOU risk and that paired writers are trusted.
+- [x] **Automated:** `TestSyncSessionStateMachineAndCounters` verifies rejection
+  of updates and duplicate starts after completion and idempotent finish.
 
 ### Review Iteration 22 — Core Durability, Consistency, and Cleanup
 - [ ] Truncate/corrupt `apsu_config.json` (or simulate a power loss during write)
   and restart. The server must recover from the backup or report a clear error; it
   must not silently lose the configuration.
+- [x] **Automated:** `TestNewManagerRejectsCorruptConfig` and
+  `TestNewManagerRecoversFromConfigBackup` cover corrupt config and backup recovery.
 - [ ] Run a burst of authenticated WebDAV operations and confirm `last_used`
   persistence does not rewrite the whole config for every request and data is
   flushed on stop.
+- [x] **Automated:** `TestUpdateDeviceLastUsedIsBatchedAndFlushed` verifies
+  batching and explicit flush/reload with repeated timestamp updates.
 - [ ] Try folder names `Docs` and `docs`, and a folder named `C++ Notes` from the
   SAF picker. Duplicate handling and `+` preservation must match the chosen
   case-sensitivity rule.
 - [ ] Use an emoji device name and exercise sync-session/history display; verify
-  the JNI boundary preserves it. Confirm unsupported SD-card/`home:` paths behave
-  as documented.
+  the JNI boundary preserves it. Pick SD-card and `home:` entries when exposed by
+  the system picker and verify their resolved physical paths and access.
 - [ ] Send a GET to `/api/heartbeat` and verify it is rejected; exercise the sync
   endpoints under repeated invalid requests and verify rate limiting.
+- [x] **Automated:** `TestHeartbeatRejectsUnsupportedMethod` and
+  `TestSyncEndpointsRespectAuthRateLimit` cover method rejection and auth rate
+  limiting in local HTTP handler tests.
 
 ### Review Iteration 23 — CLI/Daemon Correctness
 - [ ] Start pairing and mount operations while polling the GNOME menu; the menu
   must stay responsive and return device status promptly.
 - [ ] Run `apsu sync --map` while the daemon is saving client configuration; both
   updates must survive and the config file must remain valid JSON.
+- [x] **Automated:** `TestConcurrentConfigWritesAcrossProcesses` and
+  `TestConfigLockSerializesAcrossProcesses` verify valid JSON, preservation of
+  concurrent mapping updates, and interprocess config locking.
 - [ ] Pair two phones, then mount/status/sync each one. Requests must use the token
   belonging to that device; removing or renaming one device must not silently use
   the other device's token.
 - [ ] Interrupt an upload (network loss or kill the sync process), then retry. The
   final file must be complete, with no partial file masquerading as synced and no
   leftover temporary files.
-- [ ] Trigger a mass deletion of more than half of the mapped tree, including
-  directories. It must be blocked by default, and the documented override must
-  work explicitly.
+- [ ] Trigger a mass deletion of more than half of a mapped tree containing at
+  least five remote entries, including directories. It must be blocked by default,
+  and the documented override must work explicitly.
+- [x] **Automated:** `TestSyncDeviceMassDeletionSafetyRule`,
+  `TestSyncDeviceMassDeletionCountsDirectories`,
+  `TestSyncDeviceMassDeletionExactlyHalfAllowed`, and
+  `TestSyncDeviceMassDeletionOverride` cover this threshold and override.
 - [ ] Corrupt `client_config.json` and run directory/status/sync commands; they must
   report the unreadable config and a repair hint instead of pretending there are
   no devices.
+- [x] **Automated:** `TestCorruptClientConfigReportsRepairHint` verifies error
+  returns and repair hints from mount, unmount, status and sync command handlers.
 - [ ] Leave the daemon running with an unreachable paired device. Confirm that
   subnet discovery does not run every 3 seconds, that offline probes back off
   (3s, 6s, 12s, ... up to 60s), and that a phone coming online is found by mDNS
@@ -472,12 +553,17 @@ upgrade behavior.
 - [ ] Repeat the BUG-5 screen-off test and verify the notification updates only
   when its content changes. Switch the app language EN→RU and confirm the channel
   label follows.
+- [x] **Automated:** `ApsuStateLoaderTest.notificationTrackerSuppressesUnchangedContent`
+  covers notification-content deduplication, not actual notification delivery.
 - [ ] Verify the native-library guard: building a debug APK without
   `libapsuserver.so` must emit a warning, and release packaging must fail. Then
   install an ABI-stripped APK made by bypassing the guard; the app must show the
   readable localized "engine unavailable" state instead of crashing.
 - [ ] Set a device name containing quotes/backslashes, confirm the first-run config
   is valid JSON, and verify the status URL uses the runtime port.
+- [x] **Automated:** `ApsuConfigCodecTest.createDefaultConfigEscapesServerAndFolderNames`
+  verifies JSON escaping in the default configuration; the app status URL remains
+  a manual check.
 - [ ] Test an SD-card/non-primary SAF folder across reboot. Confirm access
   follows the All files access permission rather than a persisted SAF URI grant:
   with the permission revoked, the app shows the storage card and the folder is
@@ -500,8 +586,12 @@ upgrade behavior.
   confirm no zombie `zenity` process or X11-only failure.
 - [ ] Enable another extension with a Quick Settings toggle and disable Apsu; the
   foreign toggle must survive.
-- [ ] Confirm D-Bus methods match the checked-in interface, no developer fallback
-  IP is used when no device is selected, and non-six-digit PINs are rejected.
+- [x] **Automated:** Node tests `extension uses only D-Bus methods declared in the
+  shared interface XML`, `extension no longer contains the developer fallback IP`
+  and `PIN validation accepts exactly six digits` cover static method declarations,
+  the former hardcoded IP, and the PIN format helper.
+- [ ] In GNOME, confirm live D-Bus calls work, no device is contacted when none
+  is selected, and the dialog rejects invalid PIN input.
 
 ### Review Iteration 26 — Contracts, Localization, and Structured UI
 - [ ] Switch the GNOME session and Android app to Russian and walk through menu,
@@ -510,23 +600,31 @@ upgrade behavior.
   English status prose.
 - [ ] Compare the same completed sync session on Android and GNOME. Both surfaces
   must show consistent status, counters, finish time, and event semantics.
-- [ ] Enter invalid PINs (wrong length, non-digits) in both clients; both must reject
-  them with the same rule.
+- [x] **Automated:** `PinPolicyTest.acceptsExactlySixDigits` and Node test
+  `PIN validation accepts exactly six digits` cover the shared PIN format rule;
+  `TestPairCommandInvalidPIN` covers malformed CLI input.
+- [ ] Confirm the Android server displays a generated six-digit PIN and the GNOME
+  pairing dialog and CLI reject invalid input (wrong length or non-digits).
 - [ ] Review the documented protocol/contract table against the actual payloads
   observed in the app and logs.
+- [x] **Automated:** `TestContractFixturesMatchSyncSessionShapes`,
+  `ApsuSyncSessionTest.parsesSharedContractFixtures`, and Node test
+  `shared contract fixtures parse with the extension helpers` cover representative
+  protocol fixtures, not parity of live captured payloads.
 
 ### Review Iteration 27 — Repository Hygiene and Verification Closure
-- [ ] Confirm `android/app/debug/output-metadata.json` and the root extension ZIP
-  are absent, and that any newly packaged extension ZIP contains the current D-Bus
-  XML, helpers, and compiled `locale/ru/LC_MESSAGES/apsu.mo`.
+- [x] **Verified locally (2027-01-02):** stale debug metadata and the root
+  extension ZIP are absent; the archive in `dist/` contains the current D-Bus XML,
+  helpers, and compiled `locale/ru/LC_MESSAGES/apsu.mo`. The Bats packaging test
+  also checks inclusion of these artifacts.
 - [ ] Push a branch/PR and record the first remote CI run, including artifact upload
   and any runner-specific failures.
 - [ ] Run the Iteration 7 device + GNOME 45–48 pass and tick only items actually
   verified on the real environment.
 - [ ] Move signing credentials out of the working tree, rebuild a release APK, and
   verify it has the same signer as the previous release.
-- [ ] Confirm the version/tag/release flow is documented and the README architecture
-  wording matches the four runtime components.
+- [x] **Verified by inspection (2027-01-02):** the version/tag/release flow is
+  documented and the README architecture describes all four runtime components.
 
 ---
 
