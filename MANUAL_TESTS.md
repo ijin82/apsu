@@ -27,6 +27,12 @@
   Linux/GNOME: verified Android server lifecycle, PIN visibility, foreground
   notification, device-name lock, repeated start/stop, port release, and mDNS
   discovery/removal.
+- 2027-01-02 — same device, current release APK (versionName 1.6.0, targetSdk 35)
+  and current Linux CLI: verified SAF folder add/remove/persistence, sync-target
+  warning, share-name validation, wrong-PIN rejection, revoke-dialog cancel,
+  device-name persistence, language switch/persistence, and all theme modes.
+  Android 14 DocumentsUI blocks selecting the internal-storage root, so the
+  app-level root-share/root-sync checks remain unverified.
 
 ---
 
@@ -37,7 +43,7 @@
   works for the target Android version.
 - [ ] Background/battery-optimization card opens the correct system settings page
   and the permission state refreshes after returning to the app.
-- [ ] Storage Access Framework picker opens; choosing a folder adds it to the shared
+- [x] Storage Access Framework picker opens; choosing a folder adds it to the shared
   folder list and persists after app restart.
 - [ ] Selecting the root of internal storage (`/storage/emulated/0`) as a normal
   shared folder behaves as documented.
@@ -62,12 +68,12 @@
 - [x] Server can be stopped and restarted repeatedly without a stale state.
 
 ### Shared Folders and Sync Targets
-- [ ] Add Folder dialog accepts a folder name and path, persists the folder, and
+- [x] Add Folder dialog accepts a folder name and path, persists the folder, and
   displays it with its sync badge when applicable.
-- [ ] Removing a folder removes it from the list/config without deleting files on
+- [x] Removing a folder removes it from the list/config without deleting files on
   the device.
-- [ ] Sync-target warning text is shown when enabling the syncable checkbox.
-- [ ] Syncable folder configuration persists across app restart.
+- [x] Sync-target warning text is shown when enabling the syncable checkbox.
+- [x] Syncable folder configuration persists across app restart.
 - [x] **Automated:** `ApsuConfigCodecTest.parseCurrentConfig`,
   `updateFoldersPreservesUnrelatedFields`, and `updateFoldersFromNullCreatesDocument`
   cover folder configuration and sync flags in JSON; app relaunch remains manual.
@@ -77,34 +83,34 @@
   its name and last-used value.
 - [ ] Revoking a device removes it from the list, invalidates its token for WebDAV
   access, and persists after restart.
-- [ ] Revoke confirmation dialog explains the consequence; cancel leaves the device
+- [x] Revoke confirmation dialog explains the consequence; cancel leaves the device
   active.
-- [ ] A wrong PIN does not create a paired device and shows an error.
+- [x] A wrong PIN does not create a paired device and shows an error.
 - [x] **Automated:** `TestServerPairEndpointValidation` verifies rejection of an
   incorrect PIN; `TestTokenHashingAndStorage` verifies revoked-token rejection.
   `ApsuConfigCodecTest.removeTrustedDeviceRemovesOnlyRequestedToken` covers
   removing only the selected trusted device from configuration.
 
 ### UI / Localization / Theme
-- [ ] Language switch (English/Russian) updates the UI immediately and persists.
+- [x] Language switch (English/Russian) updates the UI immediately and persists.
 - [ ] Every user-visible string is localized in both English and Russian; no
   hardcoded or missing string appears in either language.
-- [ ] In the English UI the language selector shows **Russian**; after switching to
+- [x] In the English UI the language selector shows **Russian**; after switching to
   Russian it shows the Russian-language name of the language.
 - [ ] The new fallbacks are localized in both locales: an untitled folder, an unnamed
   paired computer, and the default shared folder on a fresh install.
 - [ ] Selecting a storage root as a folder name fallback shows the existing
   localized `Storage` label.
-- [ ] System/Light/Dark theme selection applies correctly and persists.
+- [x] System/Light/Dark theme selection applies correctly and persists.
 - [ ] Long folder names/paths and long device names do not break the layout.
 
 ### Iteration 4 — Android Coverage Manual-Only Checks
-- [ ] Add a folder through SAF after the path/name extraction: the path is converted
+- [x] Add a folder through SAF after the path/name extraction: the path is converted
   correctly, the name is prefilled from the folder (or falls back to `Storage`), and
   the folder persists after an app restart.
 - [ ] Attempt to add the storage root as a **sync target**: the error toast appears
   and no folder is added.
-- [ ] Change the device name, restart the app, and verify it persists while existing
+- [x] Change the device name, restart the app, and verify it persists while existing
   folders and trusted devices are preserved.
 - [ ] Revoke a trusted device and verify it disappears from the app and config while
   its token no longer grants WebDAV access.
@@ -679,7 +685,7 @@ upgrade behavior.
 
 - [x] **Automated:** `FolderPolicyTest.rejectsAmbiguousOrInvalidShareNames` and
   `TestWebDAVRejectsAmbiguousShareNames` verify validation and routing refusal.
-- [ ] On Android, add a share named `Music`, then select a different physical
+- [x] On Android, add a share named `Music`, then select a different physical
   folder and try names `music` and `Music/Archive`. Both show a localized
   validation error and leave the dialog open. A unique name saves normally.
 
