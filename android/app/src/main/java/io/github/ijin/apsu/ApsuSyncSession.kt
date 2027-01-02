@@ -8,6 +8,7 @@ import java.time.format.DateTimeFormatter
 data class ApsuSyncEvent(
     val timestamp: String,
     val folder: String,
+    val kind: String,
     val operation: String,
     val path: String,
     val details: String
@@ -57,6 +58,7 @@ data class ApsuSyncSession(
                             ApsuSyncEvent(
                                 timestamp = item.optString("timestamp", ""),
                                 folder = item.optString("folder", ""),
+                                kind = item.optString("kind", ""),
                                 operation = item.optString("operation", ""),
                                 path = item.optString("path", ""),
                                 details = item.optString("details", "")
@@ -105,6 +107,24 @@ data class ApsuSyncSession(
                 emptyList()
             }
         }
+    }
+}
+
+object ApsuSyncEventLabels {
+    fun labelRes(kind: String): Int = when (kind) {
+        "file_create" -> R.string.sync_event_file_create
+        "file_update" -> R.string.sync_event_file_update
+        "file_delete" -> R.string.sync_event_file_delete
+        "dir_create" -> R.string.sync_event_dir_create
+        "dir_delete" -> R.string.sync_event_dir_delete
+        "info" -> R.string.sync_event_info
+        "file_create_error",
+        "file_update_error",
+        "file_delete_error",
+        "dir_create_error",
+        "dir_delete_error",
+        "temp_delete_error" -> R.string.sync_event_error
+        else -> R.string.sync_event_activity
     }
 }
 

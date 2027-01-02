@@ -1,0 +1,26 @@
+{
+  "id": "sync-contract-active",
+  "device_name": "Test Phone",
+  "status": "active",
+  "folder": "Music",
+  "current_item": "track.mp3",
+  "created": 1,
+  "updated": 2,
+  "deleted": 0,
+  "skipped": 1,
+  "errors": 0,
+  "total_ops": 4,
+  "processed_ops": 2,
+  "started_at": "2027-01-02T03:04:05Z",
+  "updated_at": "2027-01-02T03:04:06Z",
+  "events": [
+    {
+      "timestamp": "2027-01-02T03:04:05Z",
+      "folder": "Music",
+      "kind": "file_create",
+      "operation": "CREATE FILE",
+      "path": "track.mp3",
+      "details": "5 bytes"
+    }
+  ]
+}

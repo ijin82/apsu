@@ -55,9 +55,9 @@ Updated after Iterations 1–6, 8–23:
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
 | `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `internal/jniunicode`, `cmd/server` | total 86.5%; auth 94.4%, server 87.4%, storage 90.3%, discovery 95.8%, jniunicode 100.0%, cmd/server 26.2% |
-| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 74.8%; client 86.6%, dbus 54.3%, discovery 65.4%, keyring 79.4%, mount 91.8%, sync 84.4%, cmd/apsu 33.3% |
-| `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest`, `ApsuStateLoaderTest`, `PinPolicyTest` (30 JVM tests) | JaCoCo line coverage 17.2% overall (UI/Service mostly untested); floor 10% |
-| `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests with coverage | `helpers.test.mjs` (16 Node tests) | lines 98.24%, branches 88.54%, functions 97.50% |
+| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 74.5%; client 86.6%, dbus 54.3%, discovery 65.4%, keyring 79.4%, mount 91.8%, sync 82.7%, cmd/apsu 33.3% |
+| `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest`, `ApsuStateLoaderTest`, `PinPolicyTest` (32 JVM tests) | JaCoCo line coverage 18.0% overall (UI/Service mostly untested); floor 10% |
+| `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests with coverage | `helpers.test.mjs` (18 Node tests) | lines 98.53%, branches 89.95%, functions 97.67% |
 | `scripts/` | Bash; shellcheck; Bats | 6 Bats tests + shellcheck | n/a |
 
 Unified local runner: `./scripts/test.sh`. CI workflow:
@@ -180,7 +180,7 @@ Coordination notes:
 - [x] **Iteration 23** — CLI/daemon correctness (manual verification pending).
 - [ ] **Iteration 24** — Android background reliability (implemented except `AND-11`; blocked by D3).
 - [x] **Iteration 25** — GNOME lifecycle and cleanup (manual verification pending).
-- [ ] **Iteration 26** — Contracts, localization, and structured UI.
+- [ ] **Iteration 26** — Contracts, localization, and structured UI (implemented except `GNOME-7`; blocked by D2).
 - [ ] **Iteration 27** — Repository hygiene and verification closure.
 
 ---
@@ -910,7 +910,7 @@ Corrections applied while consolidating:
   `setOnlyAlertOnce`); de-duplicating unchanged notification updates remains open.
 - `HYG-7` is a duplicate of `SEC-8` and is not scheduled separately.
 
-Current review status: **77 records** — 17 open, 58 implemented (manual verification
+Current review status: **77 records** — 13 open, 62 implemented (manual verification
 pending), 0 partially addressed, 1 resolved (`HYG-3`), and 1 duplicate
 (`HYG-7`).
 
@@ -1230,25 +1230,42 @@ test.
 
 ---
 
-## Iteration 26 — Contracts, Localization, and Structured UI (Planned; `GNOME-7` blocked by D2)
+## Iteration 26 — Contracts, Localization, and Structured UI (Implemented except `GNOME-7`; blocked by D2)
 
 **Goal:** make cross-component payloads contract-tested and avoid exposing raw
 engine prose or divergent history formats in localized UIs.
 
-- [ ] `API-1` — add shared JSON/D-Bus contract fixtures and tests consumed by Go,
+- [x] `API-1` — add shared JSON/D-Bus contract fixtures and tests consumed by Go,
   Kotlin, and Node.
-- [ ] `API-3` — define the six-digit PIN format once and mirror it in core,
+- [x] `API-3` — define the six-digit PIN format once and mirror it in core,
   Android, and the extension.
-- [ ] `AND-9` — replace English engine prose in the Russian Android UI with
+- [x] `AND-9` — replace English engine prose in the Russian Android UI with
   structured status/event codes mapped to localized strings.
 - [ ] `GNOME-7` — localize the extension if D2 approves, keeping helpers
   translation-agnostic and testable.
-- [ ] `GNOME-13` — align Android and GNOME sync-history presentation on shared
+- [x] `GNOME-13` — align Android and GNOME sync-history presentation on shared
   structured records/status vocabulary.
 
 **Verification:** golden fixtures across Go/Kotlin/Node, PIN-rule tests, and
 `MANUAL_TESTS.md` → Review Iteration 26 (localized statuses, history parity, invalid
 PIN handling).
+
+**Notes:** shared fixtures now live in `testdata/contracts/` and are parsed by Go
+core/server, CLI client/daemon/sync-history, Android JVM, and Node helper tests.
+The protocol table in `README.md` documents `^[0-9]{6}$` PINs, `/api/info`,
+sync-session statuses/event kinds, the device list, and desktop history. The
+D-Bus XML contract test remains part of API-1. Sync events now carry a stable
+`kind` (`file_create`, `file_update`, `file_delete`, `dir_create`, `dir_delete`,
+error variants, `info`) alongside the legacy operation text. Desktop history
+records include `status_code` and structured `events`, and the GNOME history
+dialog renders the shared status/event vocabularies instead of raw log lines.
+Android maps the same statuses and event kinds to localized resources, shows
+localized counts/status labels, and no longer displays raw engine summary/error
+prose in the Compose UI or notification; diagnostics remain in the logs.
+
+**Blocked:** `GNOME-7` (extension localization) is open pending decision D2. The
+extension remains English-only; helpers and their tests are already structured so
+translated labels can be supplied without changing parsing behavior.
 
 ---
 

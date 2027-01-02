@@ -356,14 +356,8 @@ class ApsuService : Service() {
                     )
                 }
             }
-            session.status == "warning" -> locCtx.getString(
-                R.string.notification_sync_warning,
-                session.summary.ifBlank { session.error }
-            )
-            session.status == "failed" -> locCtx.getString(
-                R.string.notification_sync_failed,
-                session.error.ifBlank { session.summary }
-            )
+            session.status == "warning" -> locCtx.getString(R.string.notification_sync_warning)
+            session.status == "failed" -> locCtx.getString(R.string.notification_sync_failed)
             session.status == "interrupted" -> locCtx.getString(R.string.notification_sync_interrupted)
             else -> locCtx.getString(R.string.notification_text)
         }

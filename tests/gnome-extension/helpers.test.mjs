@@ -12,6 +12,8 @@ import {
     getIndicatorIconState,
     getPanelHeaderText,
     getQuickToggleState,
+    getSyncEventLabel,
+    getSyncStatusLabel,
     isDeviceSyncing,
     isForbiddenSyncPath,
     isValidHost,
@@ -278,6 +280,62 @@ test('extension no longer contains the developer fallback IP', () => {
     const extensionPath = new URL('../../gnome-extension/extension.js', import.meta.url);
     const extensionSource = readFileSync(extensionPath, 'utf8');
     assert.equal(extensionSource.includes('192.168.3.40'), false);
+});
+
+test('shared contract fixtures parse with the extension helpers', () => {
+    const historyPath = new URL('../../testdata/contracts/desktop_sync_history.json', import.meta.url);
+    const devicesPath = new URL('../../testdata/contracts/devices.json', import.meta.url);
+
+    const history = parseSyncHistoryJson(readFileSync(historyPath, 'utf8'));
+    assert.equal(history.length, 1);
+    assert.equal(history[0].status_code, 'completed');
+    assert.equal(history[0].events[0].kind, 'file_create');
+    assert.equal(getSyncStatusLabel(history[0].status_code), 'Sync completed');
+    assert.equal(getSyncEventLabel(history[0].events[0].kind), 'Created file');
+    assert.equal(getSyncStatusLabel('FAILED'), 'Sync failed');
+    assert.equal(getSyncEventLabel('file_delete_error'), 'Error');
+
+    const devices = parseDevicesJson(readFileSync(devicesPath, 'utf8'));
+    assert.equal(devices.length, 1);
+    assert.equal(devices[0].name, 'Test Phone');
+    assert.equal(devices[0].connectionState, 'connected');
+});
+
+test('sync status and event vocabulary maps every shared code', () => {
+    const statuses = {
+        completed: 'Sync completed',
+        warning: 'Sync completed with warnings',
+        failed: 'Sync failed',
+        skipped: 'Sync skipped',
+        interrupted: 'Sync interrupted',
+        active: 'Sync in progress',
+        unknown: 'Sync',
+        SUCCESS: 'Sync completed',
+        FAILED: 'Sync failed',
+    };
+    for (const [status, label] of Object.entries(statuses)) {
+        assert.equal(getSyncStatusLabel(status), label);
+    }
+
+    const events = {
+        file_create: 'Created file',
+        file_update: 'Updated file',
+        file_delete: 'Deleted file',
+        dir_create: 'Created folder',
+        dir_delete: 'Deleted folder',
+        info: 'Info',
+        file_create_error: 'Error',
+        file_update_error: 'Error',
+        file_delete_error: 'Error',
+        dir_create_error: 'Error',
+        dir_delete_error: 'Error',
+        temp_delete_error: 'Error',
+        unknown: 'Activity',
+        '': 'Activity',
+    };
+    for (const [kind, label] of Object.entries(events)) {
+        assert.equal(getSyncEventLabel(kind), label);
+    }
 });
 
 test('sync mapping helpers protect root and home paths', () => {

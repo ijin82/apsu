@@ -74,6 +74,7 @@ func (l *SyncLogger) Log(folder, opType, itemPath, details string) {
 	l.events = append(l.events, client.SyncEvent{
 		Timestamp: now,
 		Folder:    folder,
+		Kind:      syncEventKind(opType),
 		Operation: opType,
 		Path:      itemPath,
 		Details:   details,
@@ -94,10 +95,42 @@ func (l *SyncLogger) LogInfo(folder, message string) {
 	l.events = append(l.events, client.SyncEvent{
 		Timestamp: now,
 		Folder:    folder,
+		Kind:      "info",
 		Operation: "INFO",
 		Details:   message,
 	})
 	l.buffer.WriteString(fmt.Sprintf("[%s] [%s] %s\n", now.Format("15:04:05"), folder, message))
+}
+
+func syncEventKind(operation string) string {
+	switch operation {
+	case "CREATE FILE":
+		return "file_create"
+	case "UPDATE FILE":
+		return "file_update"
+	case "DELETE FILE":
+		return "file_delete"
+	case "CREATE DIR":
+		return "dir_create"
+	case "DELETE DIR":
+		return "dir_delete"
+	case "CREATE FILE ERROR":
+		return "file_create_error"
+	case "UPDATE FILE ERROR":
+		return "file_update_error"
+	case "DELETE FILE ERROR":
+		return "file_delete_error"
+	case "DELETE DIR ERROR":
+		return "dir_delete_error"
+	case "MKCOL ERROR":
+		return "dir_create_error"
+	case "DELETE TEMP ERROR":
+		return "temp_delete_error"
+	case "INFO":
+		return "info"
+	default:
+		return "unknown"
+	}
 }
 
 func (l *SyncLogger) Events() []client.SyncEvent {

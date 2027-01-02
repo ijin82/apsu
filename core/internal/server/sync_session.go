@@ -38,6 +38,7 @@ var (
 type SyncEvent struct {
 	Timestamp time.Time `json:"timestamp"`
 	Folder    string    `json:"folder,omitempty"`
+	Kind      string    `json:"kind,omitempty"`
 	Operation string    `json:"operation"`
 	Path      string    `json:"path,omitempty"`
 	Details   string    `json:"details,omitempty"`

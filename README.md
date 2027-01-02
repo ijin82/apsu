@@ -71,6 +71,28 @@ The project is structured as a monorepo containing:
   model treats paired devices as trusted; use dedicated folders and do not grant
   write access to untrusted paired clients if stronger isolation is required.
 
+## Protocol and Contracts
+
+The cross-component wire formats are covered by fixtures in
+`testdata/contracts/` and by tests in Go, Kotlin, and Node. The D-Bus interface is
+defined once in `gnome-extension/org.apsu.Daemon.xml`; the Go service method set
+and the extension's `*Remote` calls are checked against that file.
+
+| Contract | Shape | Primary consumers |
+|---|---|---|
+| Pairing PIN | Exactly six ASCII digits, `^[0-9]{6}$` | Android generator/display, CLI prompt, GNOME dialog |
+| `/api/info` | `name`, `version`, `port`, `tls_port`, `cert_fingerprint`, `folders[]` | CLI discovery/sync, TLS trust bootstrap |
+| Sync session | `id`, `device_name`, `status`, counts, timestamps, `events[{kind, operation, path, details}]` | Core server, CLI sync engine, Android UI |
+| Sync session status | `active`, `completed`, `warning`, `failed`, `skipped`, `interrupted` | Core server, Android UI, GNOME helpers |
+| Sync event kind | `file_create`, `file_update`, `file_delete`, `dir_create`, `dir_delete`, error variants, `info` | Android UI, GNOME history presentation |
+| Device list | `name`, `ip`, `port`, online/mounted/paired/sync flags, `lastSeen`, `connectionState` | D-Bus `GetDevicesJSON`, GNOME extension |
+| Desktop sync history | `header`, `status`, `status_code`, `summary`, `lines[]`, structured `events[]` | D-Bus `GetSyncHistory`, GNOME history dialog |
+
+Engine diagnostics remain available in the logs; the Android UI renders the
+structured status, counts, event kind, and path instead of raw English engine
+sentences. GNOME uses the same status and event-kind vocabulary for its history
+dialog.
+
 ## Building from Source
 
 ### Prerequisites

@@ -1,0 +1,54 @@
+[
+  {
+    "id": "sync-contract-completed",
+    "device_name": "Test Phone",
+    "status": "completed",
+    "folder": "Music",
+    "created": 2,
+    "updated": 1,
+    "deleted": 0,
+    "skipped": 0,
+    "errors": 0,
+    "total_ops": 3,
+    "processed_ops": 3,
+    "started_at": "2027-01-02T03:04:05Z",
+    "updated_at": "2027-01-02T03:05:05Z",
+    "finished_at": "2027-01-02T03:05:05Z",
+    "events": [
+      {
+        "timestamp": "2027-01-02T03:04:06Z",
+        "folder": "Music",
+        "kind": "file_create",
+        "operation": "CREATE FILE",
+        "path": "track.mp3",
+        "details": "5 bytes"
+      }
+    ]
+  },
+  {
+    "id": "sync-contract-warning",
+    "device_name": "Test Phone",
+    "status": "warning",
+    "folder": "Docs",
+    "created": 0,
+    "updated": 0,
+    "deleted": 0,
+    "skipped": 1,
+    "errors": 1,
+    "total_ops": 1,
+    "processed_ops": 1,
+    "started_at": "2027-01-02T03:10:05Z",
+    "updated_at": "2027-01-02T03:10:06Z",
+    "finished_at": "2027-01-02T03:10:06Z",
+    "summary": "1 skipped",
+    "events": [
+      {
+        "timestamp": "2027-01-02T03:10:06Z",
+        "folder": "Docs",
+        "kind": "info",
+        "operation": "INFO",
+        "details": "skipped"
+      }
+    ]
+  }
+]

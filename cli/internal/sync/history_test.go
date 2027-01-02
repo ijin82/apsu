@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,8 +33,15 @@ func TestReadHistory(t *testing.T) {
 		if session.Header == "" || session.Status != "SUCCESS" || session.Summary != "done" {
 			t.Fatalf("unexpected session: %+v", session)
 		}
+		if session.StatusCode != "completed" {
+			t.Fatalf("StatusCode = %q, want completed", session.StatusCode)
+		}
 		if len(session.Lines) != 1 || !strings.Contains(session.Lines[0], "CREATE FILE") {
 			t.Fatalf("unexpected lines: %+v", session.Lines)
+		}
+		if len(session.Events) != 1 || session.Events[0].Kind != "file_create" ||
+			session.Events[0].Path != "file.txt" || session.Events[0].Details != "5 bytes" {
+			t.Fatalf("unexpected events: %+v", session.Events)
 		}
 	}
 
@@ -48,6 +56,21 @@ func TestReadHistory(t *testing.T) {
 	empty, err = ReadHistory(filepath.Join(dir, "empty.log"), 5)
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("empty history = %#v, err=%v", empty, err)
+	}
+}
+
+func TestDesktopHistoryContractFixture(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "contracts", "desktop_sync_history.json"))
+	if err != nil {
+		t.Fatalf("failed to read desktop history fixture: %v", err)
+	}
+	var sessions []HistorySession
+	if err := json.Unmarshal(data, &sessions); err != nil {
+		t.Fatalf("desktop history fixture does not match []HistorySession: %v", err)
+	}
+	if len(sessions) != 1 || sessions[0].StatusCode != "completed" || len(sessions[0].Events) != 1 ||
+		sessions[0].Events[0].Kind != "file_create" {
+		t.Fatalf("desktop history fixture = %+v", sessions)
 	}
 }
 

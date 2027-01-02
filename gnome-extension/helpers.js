@@ -36,6 +36,72 @@ export function parseSyncHistoryJson(jsonText) {
     return parseJsonArray(jsonText);
 }
 
+export function getSyncStatusKey(status) {
+    const normalized = String(status || '').trim().toLowerCase();
+    switch (normalized) {
+        case 'success':
+        case 'completed':
+            return 'completed';
+        case 'warning':
+            return 'warning';
+        case 'failed':
+            return 'failed';
+        case 'skipped':
+            return 'skipped';
+        case 'interrupted':
+            return 'interrupted';
+        case 'active':
+            return 'active';
+        default:
+            return normalized;
+    }
+}
+
+export function getSyncStatusLabel(status) {
+    switch (getSyncStatusKey(status)) {
+        case 'completed':
+            return 'Sync completed';
+        case 'warning':
+            return 'Sync completed with warnings';
+        case 'failed':
+            return 'Sync failed';
+        case 'skipped':
+            return 'Sync skipped';
+        case 'interrupted':
+            return 'Sync interrupted';
+        case 'active':
+            return 'Sync in progress';
+        default:
+            return 'Sync';
+    }
+}
+
+export function getSyncEventLabel(kind) {
+    switch (kind) {
+        case 'file_create':
+            return 'Created file';
+        case 'file_update':
+            return 'Updated file';
+        case 'file_delete':
+            return 'Deleted file';
+        case 'dir_create':
+            return 'Created folder';
+        case 'dir_delete':
+            return 'Deleted folder';
+        case 'info':
+            return 'Info';
+        case 'file_create_error':
+        case 'file_update_error':
+        case 'file_delete_error':
+        case 'dir_create_error':
+        case 'dir_delete_error':
+        case 'temp_delete_error':
+            return 'Error';
+        default:
+            return 'Activity';
+    }
+}
+
 export function parseProtectedSyncPathsJson(jsonText) {
     if (typeof jsonText !== 'string' || jsonText.trim() === '') {
         return null;

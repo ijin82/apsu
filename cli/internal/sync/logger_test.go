@@ -118,3 +118,21 @@ func TestSyncLoggerEndSessionReportsUnreadableHistory(t *testing.T) {
 		t.Fatal("EndSession() reported success even though the history file could not be read")
 	}
 }
+
+func TestSyncLoggerSetsStructuredEventKinds(t *testing.T) {
+	logger, err := NewSyncLogger(filepath.Join(t.TempDir(), "sync_history.log"))
+	if err != nil {
+		t.Fatalf("NewSyncLogger() failed: %v", err)
+	}
+	logger.StartSession("Phone")
+	logger.Log("Music", "CREATE FILE", "track.mp3", "5 bytes")
+	logger.Log("Music", "DELETE FILE ERROR", "old.mp3", "permission denied")
+	logger.LogInfo("Music", "Removed leftover temporary upload")
+	events := logger.Events()
+	if len(events) != 3 {
+		t.Fatalf("Events() returned %d events, want 3", len(events))
+	}
+	if events[0].Kind != "file_create" || events[1].Kind != "file_delete_error" || events[2].Kind != "info" {
+		t.Fatalf("event kinds = %+v", events)
+	}
+}

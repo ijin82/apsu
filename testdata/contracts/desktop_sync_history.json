@@ -1,0 +1,21 @@
+[
+  {
+    "header": "2027-01-02 03:04:05 [Device: Test Phone]",
+    "status": "SUCCESS",
+    "status_code": "completed",
+    "summary": "1 created, 0 updated, 0 deleted, 0 skipped (1s)",
+    "lines": [
+      "[03:04:05] [Music] CREATE FILE \"track.mp3\" (5 bytes)"
+    ],
+    "events": [
+      {
+        "timestamp": "03:04:05",
+        "folder": "Music",
+        "kind": "file_create",
+        "operation": "CREATE FILE",
+        "path": "track.mp3",
+        "details": "5 bytes"
+      }
+    ]
+  }
+]

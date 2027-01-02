@@ -18,6 +18,8 @@ import {
     getIndicatorIconState,
     getPanelHeaderText,
     getQuickToggleState,
+    getSyncEventLabel,
+    getSyncStatusLabel,
     isDeviceSyncing,
     isValidHost,
     isValidPin,
@@ -516,13 +518,31 @@ class ApsuHistoryDialog extends ModalDialog.ModalDialog {
                     text: session.header || '',
                     style_class: 'apsu-history-header',
                 }));
-                if (session.status || session.summary) {
+                const statusLabel = getSyncStatusLabel(session.status_code || session.status);
+                if (statusLabel || session.summary) {
                     this._list.add_child(new St.Label({
-                        text: `${session.status || ''}${session.summary ? ': ' + session.summary : ''}`,
+                        text: `${statusLabel}${session.summary ? ': ' + session.summary : ''}`,
                         style_class: 'apsu-history-status',
                     }));
                 }
-                for (const line of (session.lines || [])) {
+                const events = Array.isArray(session.events) && session.events.length > 0
+                    ? session.events
+                    : null;
+                for (const event of (events || [])) {
+                    const parts = [
+                        event.timestamp || '',
+                        event.folder || '',
+                        getSyncEventLabel(event.kind),
+                        event.path || '',
+                    ].filter(part => part !== '');
+                    const lineLabel = new St.Label({
+                        text: parts.join(' '),
+                        style_class: 'apsu-history-line',
+                    });
+                    lineLabel.clutter_text.line_wrap = true;
+                    this._list.add_child(lineLabel);
+                }
+                for (const line of (events ? [] : (session.lines || []))) {
                     const lineLabel = new St.Label({
                         text: line,
                         style_class: 'apsu-history-line',

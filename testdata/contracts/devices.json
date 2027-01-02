@@ -1,0 +1,17 @@
+[
+  {
+    "name": "Test Phone",
+    "ip": "192.0.2.10",
+    "port": 8484,
+    "isOnline": true,
+    "isMounted": true,
+    "isPaired": true,
+    "hasSyncFolders": true,
+    "syncFolders": [
+      "Music"
+    ],
+    "isSyncing": false,
+    "lastSeen": "2027-01-02T03:04:05Z",
+    "connectionState": "connected"
+  }
+]

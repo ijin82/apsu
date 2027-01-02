@@ -757,16 +757,9 @@ fun ApsuMainScreen(
                             if (session.error.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = stringResource(R.string.sync_progress_error, session.error),
+                                    text = stringResource(R.string.sync_progress_error),
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.error
-                                )
-                            } else if (session.summary.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = session.summary,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -1025,24 +1018,17 @@ fun ApsuMainScreen(
                             )
                             if (session.error.isNotBlank()) {
                                 Text(
-                                    text = stringResource(R.string.sync_progress_error, session.error),
+                                    text = stringResource(R.string.sync_progress_error),
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.error
-                                )
-                            } else if (session.summary.isNotBlank()) {
-                                Text(
-                                    text = session.summary,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             session.events.forEach { event ->
                                 val eventTime = SyncTimeFormatter.formatClockSeconds(event.timestamp)
                                 val eventText = listOfNotNull(
                                     eventTime,
-                                    event.operation,
-                                    event.path,
-                                    event.details
+                                    stringResource(ApsuSyncEventLabels.labelRes(event.kind)),
+                                    event.path
                                 ).filter { it.isNotBlank() }.joinToString(" ")
                                 Text(
                                     text = eventText,

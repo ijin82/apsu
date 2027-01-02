@@ -1,0 +1,15 @@
+{
+  "name": "Test Phone",
+  "version": "1.6.0",
+  "port": 8484,
+  "tls_port": 8485,
+  "cert_fingerprint": "FINGERPRINT",
+  "folders": [
+    {
+      "id": "f1",
+      "name": "Music",
+      "path": "/storage/emulated/0/Music",
+      "is_sync": true
+    }
+  ]
+}

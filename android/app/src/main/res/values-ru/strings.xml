@@ -40,7 +40,15 @@
     <string name="sync_progress_folder">Папка: %1$s</string>
     <string name="sync_progress_item">Текущий файл: %1$s</string>
     <string name="sync_progress_counts">Создано: %1$d · Обновлено: %2$d · Удалено: %3$d</string>
-    <string name="sync_progress_error">Ошибка: %1$s</string>
+    <string name="sync_progress_error">Ошибка синхронизации. Подробности — в журнале синхронизации.</string>
+    <string name="sync_event_file_create">Создан файл</string>
+    <string name="sync_event_file_update">Обновлён файл</string>
+    <string name="sync_event_file_delete">Удалён файл</string>
+    <string name="sync_event_dir_create">Создана папка</string>
+    <string name="sync_event_dir_delete">Удалена папка</string>
+    <string name="sync_event_error">Ошибка</string>
+    <string name="sync_event_info">Сведения</string>
+    <string name="sync_event_activity">Действие</string>
     <string name="sync_history_open">История синхронизации</string>
     <string name="sync_history_title">История синхронизации</string>
     <string name="sync_history_empty">Истории синхронизации пока нет</string>
@@ -98,8 +106,8 @@
     <string name="notification_sync_progress_percent">Идёт синхронизация: %1$s · %2$d%%</string>
     <string name="notification_sync_done">Синхронизация: создано %1$d, обновлено %2$d, удалено %3$d</string>
     <string name="notification_sync_done_at">Синхронизация завершена в %1$s: создано %2$d, обновлено %3$d, удалено %4$d</string>
-    <string name="notification_sync_warning">Синхронизация завершена с ошибками: %1$s</string>
-    <string name="notification_sync_failed">Ошибка синхронизации: %1$s</string>
+    <string name="notification_sync_warning">Синхронизация завершена с ошибками</string>
+    <string name="notification_sync_failed">Ошибка синхронизации</string>
     <string name="notification_sync_interrupted">Синхронизация прервана</string>
 
     <!-- Paired Devices -->

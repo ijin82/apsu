@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.time.ZoneId
 
 class ApsuSyncSessionTest {
@@ -25,7 +26,7 @@ class ApsuSyncSessionTest {
                 "total_ops":10,
                 "processed_ops":4,
                 "started_at":"2026-01-02T03:04:05Z"
-                ,"events":[{"timestamp":"2026-01-02T03:04:06Z","folder":"Music","operation":"CREATE FILE","path":"song.mp3","details":"5 bytes"}]
+                ,"events":[{"timestamp":"2026-01-02T03:04:06Z","folder":"Music","kind":"file_create","operation":"CREATE FILE","path":"song.mp3","details":"5 bytes"}]
             }"""
         )
         assertTrue(session!!.isActive)
@@ -40,8 +41,36 @@ class ApsuSyncSessionTest {
         assertEquals(4, session.processedOps)
         assertEquals(40, session.progressPercent)
         assertEquals(1, session.events.size)
+        assertEquals("file_create", session.events[0].kind)
         assertEquals("CREATE FILE", session.events[0].operation)
         assertEquals("song.mp3", session.events[0].path)
+    }
+
+    @Test
+    fun mapsEventKindsToLocalizedLabels() {
+        assertEquals(R.string.sync_event_file_create, ApsuSyncEventLabels.labelRes("file_create"))
+        assertEquals(R.string.sync_event_file_update, ApsuSyncEventLabels.labelRes("file_update"))
+        assertEquals(R.string.sync_event_file_delete, ApsuSyncEventLabels.labelRes("file_delete"))
+        assertEquals(R.string.sync_event_dir_create, ApsuSyncEventLabels.labelRes("dir_create"))
+        assertEquals(R.string.sync_event_dir_delete, ApsuSyncEventLabels.labelRes("dir_delete"))
+        assertEquals(R.string.sync_event_info, ApsuSyncEventLabels.labelRes("info"))
+        assertEquals(R.string.sync_event_error, ApsuSyncEventLabels.labelRes("file_delete_error"))
+        assertEquals(R.string.sync_event_activity, ApsuSyncEventLabels.labelRes(""))
+    }
+
+    @Test
+    fun parsesSharedContractFixtures() {
+        val session = ApsuSyncSession.parse(contractFile("sync_session_active.json").readText())
+        assertTrue(session!!.isActive)
+        assertEquals("Test Phone", session.deviceName)
+        assertEquals("file_create", session.events[0].kind)
+        assertEquals("track.mp3", session.events[0].path)
+
+        val history = ApsuSyncSession.parseList(contractFile("sync_history.json").readText())
+        assertEquals(2, history.size)
+        assertEquals("completed", history[0].status)
+        assertEquals("warning", history[1].status)
+        assertEquals("info", history[1].events[0].kind)
     }
 
     @Test
@@ -78,6 +107,18 @@ class ApsuSyncSessionTest {
             "03:04:05",
             SyncTimeFormatter.formatClockSeconds("2026-01-02T03:04:05Z", ZoneId.of("UTC"))
         )
+    }
+
+    private fun contractFile(name: String): File {
+        var dir: File? = File(System.getProperty("user.dir") ?: error("working directory is unavailable"))
+        while (dir != null) {
+            val candidate = File(dir, "testdata/contracts/$name")
+            if (candidate.isFile) {
+                return candidate
+            }
+            dir = dir.parentFile
+        }
+        error("contract fixture not found: $name")
     }
 
     @Test
