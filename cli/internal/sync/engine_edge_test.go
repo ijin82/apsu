@@ -634,49 +634,41 @@ func TestSyncDeviceMassDeletionOverride(t *testing.T) {
 	}
 }
 
-func TestSyncDeviceRemovesLeftoverAtomicUpload(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	localDir := filepath.Join(t.TempDir(), "Local")
-	if err := os.MkdirAll(localDir, 0755); err != nil {
-		t.Fatalf("failed to create local dir: %v", err)
-	}
-	if err := keyring.SetSyncMapping("RecoveryPhone", "Backup", localDir); err != nil {
-		t.Fatalf("failed to set mapping: %v", err)
-	}
-	remoteFiles := map[string]string{
-		"Backup/.apsu-tmp-123-partial.txt": "partial",
-	}
-	const info = `{"name":"RecoveryPhone","folders":[{"id":"1","name":"Backup","is_sync":true}]}`
-	var deletes []string
-	ip, port := syncTestServer(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			if r.URL.Path == "/api/info" {
-				_, _ = w.Write([]byte(info))
-				return
+func TestSyncDeviceProtectsFilesWithTemporaryLookingNames(t *testing.T) {
+	for _, name := range []string{".apsu-tmp-123-notes.txt", ".apsu-stage-0123456789abcdef"} {
+		t.Run(name, func(t *testing.T) {
+			for _, matchingLocal := range []bool{false, true} {
+				t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+				local := t.TempDir()
+				if matchingLocal {
+					if err := os.WriteFile(filepath.Join(local, name), []byte("new notes"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := keyring.SetSyncMapping("RecoveryPhone", "Backup", local); err != nil {
+					t.Fatal(err)
+				}
+				var deletes, uploads atomic.Int32
+				ip, port := syncTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+					switch r.Method {
+					case http.MethodGet:
+						_, _ = w.Write([]byte(`{"name":"RecoveryPhone","folders":[{"name":"Backup","is_sync":true}]}`))
+					case "PROPFIND":
+						writeRemoteTree(w, "Backup", map[string]string{"Backup/" + name: "old"}, map[string]bool{"Backup": true})
+					case http.MethodPost:
+						uploads.Add(1)
+						w.WriteHeader(http.StatusInternalServerError)
+					case http.MethodDelete:
+						deletes.Add(1)
+						w.WriteHeader(http.StatusNoContent)
+					}
+				})
+				stats, summary, err := NewSyncEngine(nil).SyncDevice("RecoveryPhone", ip, port, "token")
+				if err != nil || deletes.Load() != 0 || stats.DeletedCount != 0 || !strings.Contains(summary, "deletions aborted") || (uploads.Load() == 1) != matchingLocal {
+					t.Fatalf("matching=%v deletes=%d uploads=%d stats=%+v summary=%q err=%v", matchingLocal, deletes.Load(), uploads.Load(), stats, summary, err)
+				}
 			}
-			http.NotFound(w, r)
-		case "PROPFIND":
-			writeRemoteTree(w, "Backup", remoteFiles, map[string]bool{"Backup": true})
-		case "DELETE":
-			deletes = append(deletes, r.URL.Path)
-			w.WriteHeader(http.StatusNoContent)
-		}
-	})
-
-	engine := NewSyncEngine(nil)
-	stats, summary, err := engine.SyncDevice("RecoveryPhone", ip, port, "token")
-	if err != nil {
-		t.Fatalf("SyncDevice() failed: %v", err)
-	}
-	if stats.DeletedCount != 0 || stats.ErrorCount != 0 {
-		t.Fatalf("stats = %+v, summary = %q", stats, summary)
-	}
-	if len(deletes) != 1 || deletes[0] != "/Backup/.apsu-tmp-123-partial.txt" {
-		t.Fatalf("DELETE requests = %v", deletes)
-	}
-	if strings.Contains(summary, "deletions aborted") {
-		t.Fatalf("leftover cleanup was blocked by the mass-deletion guard: %q", summary)
+		})
 	}
 }
 

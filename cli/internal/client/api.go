@@ -605,14 +605,6 @@ func escapeRemotePath(remotePath string) string {
 	return strings.Join(parts, "/")
 }
 
-const atomicUploadTempPrefix = ".apsu-tmp-"
-
-// IsAtomicUploadTemp reports whether a remote path is a leftover temporary
-// upload created by UploadFileAtomicSecure.
-func IsAtomicUploadTemp(remotePath string) bool {
-	return strings.HasPrefix(path.Base(strings.TrimSuffix(remotePath, "/")), atomicUploadTempPrefix)
-}
-
 // UploadFileAtomicSecure uses the server's atomic-replacement endpoint. It
 // never falls back to WebDAV MOVE, which can delete the previous destination.
 func UploadFileAtomicSecure(ip string, port, tlsPort int, certFP, token, remotePath, localPath string) error {

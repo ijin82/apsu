@@ -11,20 +11,6 @@ import (
 	"testing"
 )
 
-func TestIsAtomicUploadTemp(t *testing.T) {
-	for path, want := range map[string]bool{
-		"Music/.apsu-tmp-123-track.mp3":     true,
-		"/Music/.apsu-tmp-123-track.mp3":    true,
-		"Music/track.mp3":                   false,
-		"Music/notes/.apsu-tmp-1-note.txt/": true,
-		"Music/file.apsu-tmp-123":           false,
-	} {
-		if got := IsAtomicUploadTemp(path); got != want {
-			t.Errorf("IsAtomicUploadTemp(%q) = %v, want %v", path, got, want)
-		}
-	}
-}
-
 func TestUploadFileAtomicSecure(t *testing.T) {
 	for _, tt := range []struct {
 		name, contents string

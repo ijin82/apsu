@@ -539,24 +539,6 @@ func (e *SyncEngine) syncSingleFolder(deviceName, ip string, port, tlsPort int, 
 		}
 	}
 
-	// Remove leftovers from interrupted atomic uploads before counting
-	// deletions, so a crashed transfer cannot trip the mass-deletion guard.
-	for rel := range remoteFiles {
-		if !client.IsAtomicUploadTemp(rel) {
-			continue
-		}
-		if err := client.DeleteRemoteSecure(ip, port, tlsPort, certFP, token, remoteFolder+"/"+rel); err != nil {
-			if e.logger != nil {
-				e.logger.Log(remoteFolder, "DELETE TEMP ERROR", rel, err.Error())
-			}
-			continue
-		}
-		delete(remoteFiles, rel)
-		if e.logger != nil {
-			e.logger.LogInfo(remoteFolder, fmt.Sprintf("Removed leftover temporary upload: %s", rel))
-		}
-	}
-
 	// Check the original receiving tree before creating or replacing anything.
 	filesToDelete, dirsToDelete := 0, 0
 	for rel := range remoteFiles {

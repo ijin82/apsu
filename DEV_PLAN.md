@@ -184,7 +184,7 @@ Coordination notes:
 - [ ] **Iteration 27** — Repository hygiene and verification closure (remote CI and manual pass open).
 - [x] **Iteration 28** — Make sync file replacement atomic on the receiving server (device verification pending).
 - [x] **Iteration 29** — Plan mass deletions and file/directory conflicts before writes (device verification pending).
-- [ ] **Iteration 30** — Stop treating user filenames as disposable upload artifacts.
+- [x] **Iteration 30** — Stop treating user filenames as disposable upload artifacts.
 - [ ] **Iteration 31** — Reject ambiguous shared-folder names before routing sync.
 - [ ] **Iteration 32** — Report incomplete sync consistently across clients.
 - [ ] **Iteration 33** — Preserve Android configuration edits when revoking devices.
@@ -1382,6 +1382,14 @@ upload. It rejects conflicting file/directory paths independently of the
 mass-deletion override. The unified suite passed (15 passed, 2 tools unavailable)
 and the local CLI/daemon were updated. The legacy temporary-name cleanup is
 removed separately in Iteration 30.
+
+### Iteration 30 — Implemented
+
+The desktop no longer bypasses deletion safeguards for any filename. The
+receiving server removes only the staging file it opened for its own request.
+`TestSyncDeviceProtectsFilesWithTemporaryLookingNames` verifies both a missing
+and matching desktop file. The unified suite passed (15 passed, 2 tools
+unavailable) and the CLI/daemon were updated locally.
 
 ---
 

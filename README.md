@@ -320,6 +320,7 @@ To prevent accidental data loss:
 - **Desktop System Path Protection**: The sync engine strictly refuses to use `/`, `/home`, your entire user home directory (`~`), `/etc`, `/usr`, or other system directories as a sync source.
 - **Mass-Deletion Guard**: Before writing to a sync folder, Apsu checks the original phone tree. It skips the folder if the desktop source is empty and the phone folder is not, or if more than half of the original files and directories would be deleted (for trees with at least five entries). Use `apsu sync --allow-mass-deletion` only when the deletion is intentional. File-versus-directory conflicts require manual resolution even with that flag.
 - **Atomic Uploads**: The phone stages each incoming file in its destination directory and publishes it with a single rename only after receiving the complete file. The desktop does not fall back to unsafe WebDAV overwrite if the phone lacks the atomic upload endpoint; update both components together.
+- **Temporary-looking names**: Apsu never assumes that a file is disposable because of its name. If a phone process is killed during upload and leaves a staging file, inspect it before removing it; ordinary sync deletion rules still apply.
 
 ### Setup Guide:
 1. **On your phone**: In Apsu, tap **Add Folder**, select or create a dedicated target folder (e.g., `Music`, `Podcasts`, or `Coub`), check **"Syncable folder (Desktop ➔ Phone)"**, and tap **Add**.

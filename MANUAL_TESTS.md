@@ -563,6 +563,12 @@ upgrade behavior.
   directory containing a file on the phone and a same-name regular file on the
   desktop: the phone's directory and contents remain unchanged.
 
+## Follow-Up Review — Iteration 30: Temporary-Looking Names
+
+- [x] **Automated:** `TestSyncDeviceProtectsFilesWithTemporaryLookingNames`
+  verifies that neither a legacy-looking nor a new staging-looking user file
+  is deleted for an empty source or when updating the matching file fails.
+
 ---
 
 ## Manual-Only Coverage Matrix (Keep Updated)
