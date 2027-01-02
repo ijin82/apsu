@@ -21,6 +21,8 @@ core/libapsuserver.h
 # Android / Gradle artifacts
 .gradle/
 **/build/
+android/app/debug/
+android/app/release/
 **/release/
 .kotlin/
 captures/
@@ -52,4 +54,3 @@ gnome-extension/*.zip
 release/
 release_staging/
 apsu-*-linux-android/
-

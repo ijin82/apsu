@@ -1,16 +1,23 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"apsu/cli/internal/discovery"
 	"apsu/cli/internal/keyring"
+	"apsu/cli/internal/mount"
 	apsusync "apsu/cli/internal/sync"
 )
 
@@ -35,6 +42,44 @@ func captureStdout(t *testing.T, fn func()) string {
 		t.Fatalf("failed to read captured stdout: %v", err)
 	}
 	return string(data)
+}
+
+type cmdFakeMounter struct {
+	mounted      bool
+	mountCalls   int
+	unmountCalls int
+	openCalls    int
+	mountErr     error
+	unmountErr   error
+	isMountedErr error
+	openErr      error
+}
+
+func (f *cmdFakeMounter) Mount(ip string, port int, token string) error {
+	f.mountCalls++
+	if f.mountErr != nil {
+		return f.mountErr
+	}
+	f.mounted = true
+	return nil
+}
+
+func (f *cmdFakeMounter) Unmount(ip string, port int) error {
+	f.unmountCalls++
+	if f.unmountErr != nil {
+		return f.unmountErr
+	}
+	f.mounted = false
+	return nil
+}
+
+func (f *cmdFakeMounter) IsMounted(ip string, port int) (bool, error) {
+	return f.mounted, f.isMountedErr
+}
+
+func (f *cmdFakeMounter) OpenInFileManager(ip string, port int) error {
+	f.openCalls++
+	return f.openErr
 }
 
 func TestCommandTreeAndFlags(t *testing.T) {
@@ -281,6 +326,89 @@ func TestMountCommandNoDeviceReturnsError(t *testing.T) {
 	}
 }
 
+func TestMountCommandSuccess(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/info":
+			_, _ = w.Write([]byte(`{"name":"Phone","folders":[]}`))
+		case "/api/auth/verify":
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	u, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatalf("failed to parse test server URL: %v", err)
+	}
+	host, portString, err := net.SplitHostPort(u.Host)
+	if err != nil {
+		t.Fatalf("failed to split test server address: %v", err)
+	}
+	port, err := strconv.Atoi(portString)
+	if err != nil {
+		t.Fatalf("failed to parse test server port: %v", err)
+	}
+	if err := keyring.UpdatePairedDeviceSecure("Phone", host, port, 0, "", "token"); err != nil {
+		t.Fatalf("failed to pair test device: %v", err)
+	}
+	t.Cleanup(func() { _ = keyring.DeleteToken("Phone") })
+
+	fake := &cmdFakeMounter{}
+	oldGetMounter := getMounter
+	t.Cleanup(func() { getMounter = oldGetMounter })
+	getMounter = func() mount.Mounter { return fake }
+
+	oldOpen := openAfterMount
+	t.Cleanup(func() { openAfterMount = oldOpen })
+	openAfterMount = true
+
+	var runErr error
+	output := captureStdout(t, func() {
+		runErr = mountCmd.RunE(mountCmd, []string{"Phone"})
+	})
+	if runErr != nil {
+		t.Fatalf("mount command failed: %v (output: %s)", runErr, output)
+	}
+	if fake.mountCalls != 1 || fake.openCalls != 1 || !strings.Contains(output, "Successfully mounted") {
+		t.Fatalf("mount result = calls=%d open=%d output=%q", fake.mountCalls, fake.openCalls, output)
+	}
+}
+
+func TestScanCommandSuccessAndError(t *testing.T) {
+	oldScan, oldTimeout := scanDevices, scanTimeout
+	t.Cleanup(func() {
+		scanDevices, scanTimeout = oldScan, oldTimeout
+	})
+	scanTimeout = 5 * time.Second
+
+	scanDevices = func(timeout time.Duration) ([]discovery.DiscoveredDevice, error) {
+		if timeout != 5*time.Second {
+			t.Fatalf("scan timeout = %v, want 5s", timeout)
+		}
+		return []discovery.DiscoveredDevice{{Name: "Phone", IP: "192.0.2.10", Port: 8484, Host: "phone.local"}}, nil
+	}
+	var runErr error
+	output := captureStdout(t, func() {
+		runErr = scanCmd.RunE(scanCmd, nil)
+	})
+	if runErr != nil || !strings.Contains(output, "Found 1 device") || !strings.Contains(output, "192.0.2.10:8484") {
+		t.Fatalf("scan success = err=%v output=%q", runErr, output)
+	}
+
+	scanDevices = func(time.Duration) ([]discovery.DiscoveredDevice, error) {
+		return nil, errors.New("scan failed")
+	}
+	output = captureStdout(t, func() {
+		runErr = scanCmd.RunE(scanCmd, nil)
+	})
+	if runErr == nil || !strings.Contains(output, "Scan error") {
+		t.Fatalf("scan failure = err=%v output=%q", runErr, output)
+	}
+}
+
 func TestServiceCommandPropagatesFailure(t *testing.T) {
 	fakeBin := t.TempDir()
 	script := "#!/bin/sh\necho simulated-systemctl-failure >&2\nexit 1\n"
@@ -295,6 +423,61 @@ func TestServiceCommandPropagatesFailure(t *testing.T) {
 	})
 	if runErr == nil {
 		t.Fatal("service start returned nil when systemctl failed")
+	}
+}
+
+func TestServiceInstallLifecycleCommands(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	fakeBin := t.TempDir()
+	script := "#!/bin/sh\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(fakeBin, "systemctl"), []byte(script), 0755); err != nil {
+		t.Fatalf("failed to write fake systemctl: %v", err)
+	}
+	t.Setenv("PATH", fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	if err := serviceInstallCmd.RunE(serviceInstallCmd, nil); err != nil {
+		t.Fatalf("service install failed: %v", err)
+	}
+	unitPath := filepath.Join(tmpHome, ".config", "systemd", "user", "apsu.service")
+	data, err := os.ReadFile(unitPath)
+	if err != nil {
+		t.Fatalf("unit file was not created: %v", err)
+	}
+	if !strings.Contains(string(data), " daemon") || !strings.Contains(string(data), "[Unit]") {
+		t.Fatalf("unexpected unit file: %s", string(data))
+	}
+
+	for _, command := range []struct {
+		name string
+		run  func() error
+	}{
+		{name: "start", run: func() error { return serviceStartCmd.RunE(serviceStartCmd, nil) }},
+		{name: "stop", run: func() error { return serviceStopCmd.RunE(serviceStopCmd, nil) }},
+		{name: "restart", run: func() error { return serviceRestartCmd.RunE(serviceRestartCmd, nil) }},
+		{name: "status", run: func() error { return serviceStatusCmd.RunE(serviceStatusCmd, nil) }},
+	} {
+		if err := command.run(); err != nil {
+			t.Fatalf("service %s failed: %v", command.name, err)
+		}
+	}
+
+	if err := serviceUninstallCmd.RunE(serviceUninstallCmd, nil); err != nil {
+		t.Fatalf("service uninstall failed: %v", err)
+	}
+	if _, err := os.Stat(unitPath); !os.IsNotExist(err) {
+		t.Fatalf("unit file still exists after uninstall: %v", err)
+	}
+}
+
+func TestDaemonCommandSessionBusError(t *testing.T) {
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/apsu-test-bus")
+	var runErr error
+	output := captureStdout(t, func() {
+		runErr = daemonCmd.RunE(daemonCmd, nil)
+	})
+	if runErr == nil || !strings.Contains(output, "Failed to connect to session bus") {
+		t.Fatalf("daemon command = err=%v output=%q", runErr, output)
 	}
 }
 

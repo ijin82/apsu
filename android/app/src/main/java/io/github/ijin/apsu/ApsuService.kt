@@ -321,46 +321,11 @@ class ApsuService : Service() {
         ensureNotificationChannelLanguage()
         val session = ApsuSyncSession.parse(ApsuNative.getSyncSessionJSON())
         val locCtx = getLocalizedContext()
-        val text = when {
-            session == null -> locCtx.getString(R.string.notification_text)
-            session.isActive -> {
-                val target = session.folder
-                    .ifBlank { session.currentItem }
-                    .ifBlank { locCtx.getString(R.string.sync_progress_title) }
-                if (session.totalOps > 0) {
-                    locCtx.getString(
-                        R.string.notification_sync_progress_percent,
-                        target,
-                        session.progressPercent
-                    )
-                } else {
-                    locCtx.getString(R.string.notification_sync_progress, target)
-                }
-            }
-            session.status == "completed" -> {
-                val clock = SyncTimeFormatter.formatClock(session.finishedAt)
-                if (clock != null) {
-                    locCtx.getString(
-                        R.string.notification_sync_done_at,
-                        clock,
-                        session.created,
-                        session.updated,
-                        session.deleted
-                    )
-                } else {
-                    locCtx.getString(
-                        R.string.notification_sync_done,
-                        session.created,
-                        session.updated,
-                        session.deleted
-                    )
-                }
-            }
-            session.status == "warning" -> locCtx.getString(R.string.notification_sync_warning)
-            session.status == "failed" -> locCtx.getString(R.string.notification_sync_failed)
-            session.status == "interrupted" -> locCtx.getString(R.string.notification_sync_interrupted)
-            else -> locCtx.getString(R.string.notification_text)
-        }
+        val spec = SyncNotificationTextBuilder.build(
+            session,
+            locCtx.getString(R.string.sync_progress_title)
+        )
+        val text = locCtx.getString(spec.resourceId, *spec.args.toTypedArray())
         if (!notificationTracker.shouldUpdate(text)) {
             return
         }

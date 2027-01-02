@@ -613,3 +613,59 @@ func TestSendHeartbeat(t *testing.T) {
 		t.Fatalf("malformed heartbeat error = %v", err)
 	}
 }
+
+func TestSyncSessionStartUpdateFinishRequests(t *testing.T) {
+	type requestRecord struct {
+		method string
+		path   string
+		auth   string
+		body   map[string]interface{}
+	}
+	var requests []requestRecord
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		requests = append(requests, requestRecord{
+			method: r.Method,
+			path:   r.URL.Path,
+			auth:   r.Header.Get("Authorization"),
+			body:   body,
+		})
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	ip, port := serverAddress(t, server)
+
+	if err := StartSyncSessionSecure(ip, port, 0, "", "token", "session-1", "Phone"); err != nil {
+		t.Fatalf("StartSyncSessionSecure() failed: %v", err)
+	}
+	status := "warning"
+	created := 2
+	update := SyncSessionUpdate{SessionID: "session-1", Status: &status, Created: &created}
+	if err := UpdateSyncSession(ip, port, "token", update); err != nil {
+		t.Fatalf("UpdateSyncSession() failed: %v", err)
+	}
+	if err := FinishSyncSessionSecure(ip, port, 0, "", "token", SyncSessionUpdate{SessionID: "session-1"}); err != nil {
+		t.Fatalf("FinishSyncSessionSecure() failed: %v", err)
+	}
+
+	wantPaths := []string{"/api/sync/session/start", "/api/sync/session/update", "/api/sync/session/finish"}
+	if len(requests) != len(wantPaths) {
+		t.Fatalf("sync session requests = %d, want %d", len(requests), len(wantPaths))
+	}
+	for i, want := range wantPaths {
+		got := requests[i]
+		if got.method != http.MethodPost || got.path != want || got.auth != "Bearer token" {
+			t.Fatalf("request %d = method=%q path=%q auth=%q", i, got.method, got.path, got.auth)
+		}
+		if got.body["session_id"] != "session-1" {
+			t.Fatalf("request %d session_id = %v", i, got.body["session_id"])
+		}
+	}
+	if requests[0].body["device_name"] != "Phone" {
+		t.Fatalf("start device_name = %v", requests[0].body["device_name"])
+	}
+	if requests[1].body["status"] != "warning" || requests[1].body["created"] != float64(2) {
+		t.Fatalf("update body = %v", requests[1].body)
+	}
+}

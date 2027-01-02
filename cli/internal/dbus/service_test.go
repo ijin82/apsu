@@ -65,6 +65,7 @@ func newTestDaemon(t *testing.T, mounter mount.Mounter) *DaemonService {
 		manualUnmounted: make(map[string]bool),
 		offlineFailures: make(map[string]int),
 		nextProbe:       make(map[string]time.Time),
+		lastSeen:        make(map[string]time.Time),
 		stopChan:        make(chan struct{}),
 	}
 }
@@ -344,6 +345,58 @@ func TestDaemonSyncDeviceValidation(t *testing.T) {
 	}
 }
 
+func TestDaemonSyncDeviceRunsInBackground(t *testing.T) {
+	var starts, finishes atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/info":
+			_, _ = w.Write([]byte(`{"name":"Phone","folders":[]}`))
+		case "/api/sync/session/start":
+			starts.Add(1)
+			_, _ = w.Write([]byte(`{}`))
+		case "/api/sync/session/finish":
+			finishes.Add(1)
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	ip, port := testServerAddress(t, server)
+
+	d := newTestDaemon(t, &fakeMounter{})
+	if err := keyring.SaveConfig(keyring.Config{
+		PairedDevices: map[string]keyring.DeviceInfo{
+			"Phone": {Name: "Phone", IP: ip, Port: port, Token: "token"},
+		},
+	}); err != nil {
+		t.Fatalf("SaveConfig() failed: %v", err)
+	}
+	d.devices[ip] = DeviceStatus{Name: "Phone", IP: ip, Port: port, IsOnline: true, IsPaired: true}
+
+	ok, message, errorMsg, dbusErr := d.SyncDevice("Phone", ip, port, false)
+	if !ok || message != "Sync started" || errorMsg != "" || dbusErr != nil {
+		t.Fatalf("SyncDevice() = ok=%v message=%q error=%q dbusErr=%v", ok, message, errorMsg, dbusErr)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		d.mu.RLock()
+		syncing := d.syncingDevices["Phone"]
+		d.mu.RUnlock()
+		if !syncing {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("background sync did not finish in time")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if starts.Load() != 1 || finishes.Load() != 1 {
+		t.Fatalf("sync session requests = starts:%d finishes:%d", starts.Load(), finishes.Load())
+	}
+}
+
 func TestDaemonPairFailure(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/pair" {
@@ -384,10 +437,20 @@ func TestPairDoesNotBlockDeviceStatusPolling(t *testing.T) {
 	ip, port := testServerAddress(t, server)
 
 	d := newTestDaemon(t, &fakeMounter{})
-	result := make(chan struct{})
+	type pairOutcome struct {
+		ok      bool
+		name    string
+		message string
+		errMsg  string
+	}
+	result := make(chan pairOutcome, 1)
 	go func() {
-		_, _, _, _ = d.Pair("123456", ip, port)
-		close(result)
+		ok, name, message, dbusErr := d.Pair("123456", ip, port)
+		errMsg := ""
+		if dbusErr != nil {
+			errMsg = dbusErr.Error()
+		}
+		result <- pairOutcome{ok: ok, name: name, message: message, errMsg: errMsg}
 	}()
 	select {
 	case <-requestStarted:
@@ -402,7 +465,10 @@ func TestPairDoesNotBlockDeviceStatusPolling(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 250*time.Millisecond {
 		t.Fatalf("GetDevicesJSON() blocked for %v while Pair() was waiting on the network", elapsed)
 	}
-	<-result
+	outcome := <-result
+	if !outcome.ok || outcome.name != "SlowPhone" || outcome.errMsg != "" {
+		t.Fatalf("Pair() = ok=%v name=%q message=%q error=%q", outcome.ok, outcome.name, outcome.message, outcome.errMsg)
+	}
 }
 
 func TestDaemonStopUnmountsMountedDevices(t *testing.T) {
@@ -500,5 +566,141 @@ func TestCheckStatusBacksOffOfflineDeviceProbes(t *testing.T) {
 	d.checkStatus(false)
 	if got := requests.Load(); got != first {
 		t.Fatalf("checkStatus() probed the offline device again during backoff: %d -> %d requests", first, got)
+	}
+}
+
+func TestCheckStatusAutoMountAndManualUnmount(t *testing.T) {
+	originalScan, originalScanMDNS := discoveryScan, discoveryScanMDNS
+	t.Cleanup(func() {
+		discoveryScan = originalScan
+		discoveryScanMDNS = originalScanMDNS
+	})
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/info":
+			_, _ = w.Write([]byte(`{"name":"Phone","folders":[]}`))
+		case "/api/heartbeat":
+			_, _ = w.Write([]byte(`{"valid":true,"last_client_activity":"2027-01-02T03:04:05Z"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	ip, port := testServerAddress(t, server)
+	discoveryScan = func(time.Duration) ([]discovery.DiscoveredDevice, error) {
+		return []discovery.DiscoveredDevice{{Name: "Phone", IP: ip, Port: port}}, nil
+	}
+	discoveryScanMDNS = discoveryScan
+
+	config := keyring.Config{
+		LastServerName: "Phone",
+		LastServerIP:   ip,
+		LastServerPort: port,
+		PairedDevices: map[string]keyring.DeviceInfo{
+			"Phone": {Name: "Phone", IP: ip, Port: port, Token: "token"},
+		},
+	}
+
+	t.Run("auto-mounts discovered paired device", func(t *testing.T) {
+		mounter := &fakeMounter{}
+		d := newTestDaemon(t, mounter)
+		if err := keyring.SaveConfig(config); err != nil {
+			t.Fatalf("SaveConfig() failed: %v", err)
+		}
+		d.checkStatus(true)
+		if mounter.mountCalls != 1 {
+			t.Fatalf("mount calls = %d, want 1", mounter.mountCalls)
+		}
+		if !d.devices[ip].IsMounted {
+			t.Fatalf("device after auto-mount = %+v", d.devices[ip])
+		}
+	})
+
+	t.Run("manual unmount suppresses auto-mount", func(t *testing.T) {
+		mounter := &fakeMounter{}
+		d := newTestDaemon(t, mounter)
+		if err := keyring.SaveConfig(config); err != nil {
+			t.Fatalf("SaveConfig() failed: %v", err)
+		}
+		d.manualUnmounted[ip] = true
+		d.checkStatus(true)
+		if mounter.mountCalls != 0 {
+			t.Fatalf("mount calls = %d, want 0 while manually unmounted", mounter.mountCalls)
+		}
+	})
+}
+
+func TestCheckStatusForceUnmountsOfflineMountedDevice(t *testing.T) {
+	originalScan, originalScanMDNS := discoveryScan, discoveryScanMDNS
+	t.Cleanup(func() {
+		discoveryScan = originalScan
+		discoveryScanMDNS = originalScanMDNS
+	})
+	discoveryScan = func(time.Duration) ([]discovery.DiscoveredDevice, error) { return nil, nil }
+	discoveryScanMDNS = discoveryScan
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to allocate closed port: %v", err)
+	}
+	closedPort := listener.Addr().(*net.TCPAddr).Port
+	_ = listener.Close()
+
+	mounter := &fakeMounter{isMounted: true}
+	d := newTestDaemon(t, mounter)
+	if err := keyring.SaveConfig(keyring.Config{
+		PairedDevices: map[string]keyring.DeviceInfo{
+			"Offline Phone": {
+				Name: "Offline Phone", IP: "127.0.0.1", Port: closedPort, Token: "token",
+			},
+		},
+	}); err != nil {
+		t.Fatalf("SaveConfig() failed: %v", err)
+	}
+
+	for i := 0; i < 3; i++ {
+		d.mu.Lock()
+		delete(d.nextProbe, "127.0.0.1")
+		d.mu.Unlock()
+		d.checkStatus(false)
+	}
+	if mounter.unmountCalls != 1 {
+		t.Fatalf("unmount calls = %d, want 1 after three offline probes", mounter.unmountCalls)
+	}
+}
+
+func TestStartMonitorRunsDiscoveryAndStops(t *testing.T) {
+	originalScan, originalScanMDNS := discoveryScan, discoveryScanMDNS
+	originalInterval, originalSubnet := monitorInterval, subnetScanInterval
+	t.Cleanup(func() {
+		discoveryScan = originalScan
+		discoveryScanMDNS = originalScanMDNS
+		monitorInterval = originalInterval
+		subnetScanInterval = originalSubnet
+	})
+	monitorInterval = 10 * time.Millisecond
+	subnetScanInterval = 10 * time.Millisecond
+	var calls atomic.Int32
+	discoveryScan = func(time.Duration) ([]discovery.DiscoveredDevice, error) {
+		calls.Add(1)
+		return nil, nil
+	}
+	discoveryScanMDNS = discoveryScan
+
+	d := newTestDaemon(t, &fakeMounter{})
+	d.StartMonitor()
+	deadline := time.Now().Add(time.Second)
+	for calls.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if calls.Load() == 0 {
+		t.Fatal("StartMonitor() did not run discovery")
+	}
+	d.Stop()
+	select {
+	case <-d.monitorDone:
+	case <-time.After(time.Second):
+		t.Fatal("StartMonitor() did not stop after Stop()")
 	}
 }

@@ -27,27 +27,29 @@ The project is structured as a monorepo containing:
    - High-performance WebDAV server with custom Virtual File System (VFS) routing.
    - Restricts access strictly to user-configured shared folders.
    - mDNS local network announcement (`_apsu._tcp`).
-   - PIN-based mutual pairing and bearer token validation.
+   - PIN-based mutual pairing, bearer token validation, and a pinned TLS transport
+     with certificate-fingerprint advertisement.
    - Compiled as a native C-shared JNI library (`libapsuserver.so`) for Android via NDK.
 
 2. **`android/` — Native Android Application (Kotlin + Jetpack Compose)**
    - Built with Material 3 and Jetpack Compose.
    - Android 14+ compatible with `ForegroundService` support to keep the server alive in background.
    - Folder selection via the Android Storage Access Framework picker; file access itself uses the All files access permission.
-   - Direct JNI bindings (`ApsuBridge`) calling into the Go engine.
+   - Threaded IO state loader and guarded JNI bindings (`ApsuNative`/`ApsuBridge`) calling into the Go engine.
    - Multi-language support with on-the-fly switching (English and Russian).
 
 3. **`cli/` — Linux CLI & D-Bus Daemon (Go)**
    - Background D-Bus service (`org.apsu.Daemon`) for system and desktop integration.
    - Automatic mDNS discovery (`apsu scan`).
    - Simple, portable token and device pairing storage in client configuration JSON (`~/.config/apsu/client_config.json`).
-   - Direct mounting via GVfs (`gio mount`).
+   - Pinned TLS API/sync client, desktop sync history, and direct mounting via GVfs (`gio mount`).
 
 4. **`gnome-extension/` — GNOME Shell Extension (GNOME 45–48)**
    - Status indicator in the GNOME Top Bar and Quick Settings (`apsu@ijin82.github.com`).
    - Dynamic phone detection over local Wi-Fi.
    - In-extension PIN pairing modal dialog.
-   - One-click drive mounting and opening in Nautilus.
+   - One-click drive mounting and opening in Nautilus, with one shared checked-in
+     D-Bus interface definition and a single lifecycle teardown path.
 
 ## Transport Security
 
@@ -176,9 +178,12 @@ Examples:
 ./scripts/build_components.sh android-native --android-abi all
 ```
 
-`android` uses release signing when `android/local.properties` defines valid
-`RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, and `RELEASE_KEY_ALIAS` values and
-the keystore exists; otherwise `--android-variant auto` builds a debug APK. The
+`android` uses release signing when the signing credentials are available outside
+the repository: either set `APSU_KEYSTORE_FILE`, `APSU_KEYSTORE_PASSWORD`,
+`APSU_KEY_ALIAS` (and optionally `APSU_KEY_PASSWORD`) in the environment, or put
+them in `~/.gradle/apsu-signing.properties`. `android/local.properties` is used
+only for the local SDK path and must not contain signing secrets. If no signing
+configuration is found, `--android-variant auto` builds a debug APK. The
 `--install-apk` option is explicit and is the only way the script installs an APK
 over an attached device.
 

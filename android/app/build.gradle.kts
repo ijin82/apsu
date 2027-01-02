@@ -1,5 +1,6 @@
-import java.util.Properties
+import java.io.File
 import java.io.FileInputStream
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -7,12 +8,16 @@ plugins {
     jacoco
 }
 
-val localProperties = Properties().apply {
-    val localFile = rootProject.file("local.properties")
-    if (localFile.exists()) {
-        FileInputStream(localFile).use { load(it) }
+val signingProperties = Properties().apply {
+    val signingFile = File(System.getProperty("user.home"), ".gradle/apsu-signing.properties")
+    if (signingFile.exists()) {
+        FileInputStream(signingFile).use { load(it) }
     }
 }
+
+fun signingValue(envName: String, propertyName: String): String? =
+    System.getenv(envName)?.takeIf { it.isNotBlank() }
+        ?: signingProperties.getProperty(propertyName)?.takeIf { it.isNotBlank() }
 
 android {
     namespace = "io.github.ijin.apsu"
@@ -30,10 +35,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    val storeFilePath = localProperties.getProperty("RELEASE_STORE_FILE")
-    val storePassword = localProperties.getProperty("RELEASE_STORE_PASSWORD")
-    val keyAlias = localProperties.getProperty("RELEASE_KEY_ALIAS")
-    val keyPassword = localProperties.getProperty("RELEASE_KEY_PASSWORD")
+    val storeFilePath = signingValue("APSU_KEYSTORE_FILE", "APSU_KEYSTORE_FILE")
+    val storePassword = signingValue("APSU_KEYSTORE_PASSWORD", "APSU_KEYSTORE_PASSWORD")
+    val keyAlias = signingValue("APSU_KEY_ALIAS", "APSU_KEY_ALIAS")
+    val keyPassword = signingValue("APSU_KEY_PASSWORD", "APSU_KEY_PASSWORD")
 
     val hasReleaseSigning = !storeFilePath.isNullOrEmpty() &&
             file(storeFilePath).exists() &&

@@ -77,8 +77,7 @@ func TestServerPairingAndWebDAV(t *testing.T) {
 	if port <= 0 {
 		t.Fatalf("expected valid port, got %d", port)
 	}
-	baseURL := "http://127.0.0.1:" + string(rune(port))
-	baseURL = "http://127.0.0.1:" + httpPortString(port)
+	baseURL := "http://127.0.0.1:" + httpPortString(port)
 
 	// 1. Unauthenticated request to /Docs/hello.txt should return 401
 	resp, err := http.Get(baseURL + "/Docs/hello.txt")
@@ -591,4 +590,45 @@ func tlsTestClient(srv *Server) (*http.Client, string) {
 		},
 	}
 	return client, fmt.Sprintf("https://127.0.0.1:%d", srv.TLSPort())
+}
+
+func TestTLSListenerServesInfo(t *testing.T) {
+	_, _, srv, _, _ := setupTestEnv(t)
+	if err := srv.Start(); err != nil {
+		t.Fatalf("Start() failed: %v", err)
+	}
+	defer srv.Stop()
+
+	client, baseURL := tlsTestClient(srv)
+	resp, err := client.Get(baseURL + "/api/info")
+	if err != nil {
+		t.Fatalf("HTTPS request to TLS listener failed: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("TLS /api/info status = %d", resp.StatusCode)
+	}
+	var info InfoResponse
+	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
+		t.Fatalf("failed to decode TLS /api/info: %v", err)
+	}
+	if info.Name == "" || info.TLSPort <= 0 || info.CertFingerprint == "" {
+		t.Fatalf("TLS /api/info payload = %+v", info)
+	}
+}
+
+func TestStartStopIdempotency(t *testing.T) {
+	_, _, srv, _, _ := setupTestEnv(t)
+	if err := srv.Start(); err != nil {
+		t.Fatalf("Start() failed: %v", err)
+	}
+	if err := srv.Start(); err == nil {
+		t.Fatal("second Start() succeeded")
+	}
+	if err := srv.Stop(); err != nil {
+		t.Fatalf("Stop() failed: %v", err)
+	}
+	if err := srv.Stop(); err != nil {
+		t.Fatalf("second Stop() failed: %v", err)
+	}
 }

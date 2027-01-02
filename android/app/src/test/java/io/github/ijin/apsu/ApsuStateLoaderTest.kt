@@ -122,6 +122,38 @@ class ApsuStateLoaderTest {
         assertEquals("missing library", failed.error)
     }
 
+    @Test
+    fun notificationTextBuilderUsesStructuredSessionFields() {
+        val idle = SyncNotificationTextBuilder.build(null, "Sync in progress")
+        assertEquals(R.string.notification_text, idle.resourceId)
+        assertTrue(idle.args.isEmpty())
+
+        val active = SyncNotificationTextBuilder.build(
+            ApsuSyncSession.parse(
+                """{"status":"active","folder":"Music","current_item":"track.mp3","total_ops":4,"processed_ops":1}"""
+            ),
+            "Sync in progress"
+        )
+        assertEquals(R.string.notification_sync_progress_percent, active.resourceId)
+        assertEquals(listOf<Any>("Music", 25), active.args)
+
+        val warning = SyncNotificationTextBuilder.build(
+            ApsuSyncSession.parse("""{"status":"warning","summary":"raw engine prose"}"""),
+            "Sync in progress"
+        )
+        assertEquals(R.string.notification_sync_warning, warning.resourceId)
+        assertTrue(warning.args.isEmpty())
+
+        val completed = SyncNotificationTextBuilder.build(
+            ApsuSyncSession.parse(
+                """{"status":"completed","created":2,"updated":1,"deleted":0,"finished_at":"2026-01-02T03:04:05Z"}"""
+            ),
+            "Sync in progress"
+        )
+        assertEquals(R.string.notification_sync_done_at, completed.resourceId)
+        assertEquals(2, completed.args[1])
+    }
+
     private class FakeNative(
         private val statusJSON: String? =
             """{"running":true,"port":8484,"client_connected":true,"last_client_activity":"2026-01-02T03:04:05Z"}""",

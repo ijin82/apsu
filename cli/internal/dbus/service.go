@@ -22,8 +22,10 @@ const (
 )
 
 var (
-	discoveryScan     = discovery.Scan
-	discoveryScanMDNS = discovery.ScanMDNS
+	discoveryScan      = discovery.Scan
+	discoveryScanMDNS  = discovery.ScanMDNS
+	monitorInterval    = 3 * time.Second
+	subnetScanInterval = 30 * time.Second
 )
 
 type DeviceStatus struct {
@@ -56,6 +58,7 @@ type DaemonService struct {
 	lastSeen        map[string]time.Time    // key: IP, last successful contact
 	nextProbe       map[string]time.Time    // key: IP, earliest next probe after consecutive failures
 	stopChan        chan struct{}
+	monitorDone     chan struct{}
 }
 
 func NewDaemonService(conn *godbus.Conn) *DaemonService {
@@ -565,8 +568,15 @@ func (d *DaemonService) emitStatusChanged() {
 }
 
 func (d *DaemonService) StartMonitor() {
+	interval := monitorInterval
+	subnetInterval := subnetScanInterval
+	d.mu.Lock()
+	d.monitorDone = make(chan struct{})
+	done := d.monitorDone
+	d.mu.Unlock()
 	go func() {
-		ticker := time.NewTicker(3 * time.Second)
+		defer close(done)
+		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		var lastSubnetScan time.Time
 
@@ -575,7 +585,7 @@ func (d *DaemonService) StartMonitor() {
 			case <-d.stopChan:
 				return
 			case <-ticker.C:
-				includeSubnets := time.Since(lastSubnetScan) >= 30*time.Second
+				includeSubnets := time.Since(lastSubnetScan) >= subnetInterval
 				if includeSubnets {
 					lastSubnetScan = time.Now()
 				}

@@ -35,3 +35,47 @@ class ApsuServiceState {
     @Synchronized
     fun canHandleNetworkChange(): Boolean = running
 }
+
+data class SyncNotificationText(
+    val resourceId: Int,
+    val args: List<Any> = emptyList()
+)
+
+object SyncNotificationTextBuilder {
+    fun build(session: ApsuSyncSession?, progressTitle: String): SyncNotificationText {
+        return when {
+            session == null -> SyncNotificationText(R.string.notification_text)
+            session.isActive -> {
+                val target = session.folder
+                    .ifBlank { session.currentItem }
+                    .ifBlank { progressTitle }
+                if (session.totalOps > 0) {
+                    SyncNotificationText(
+                        R.string.notification_sync_progress_percent,
+                        listOf(target, session.progressPercent)
+                    )
+                } else {
+                    SyncNotificationText(R.string.notification_sync_progress, listOf(target))
+                }
+            }
+            session.status == "completed" -> {
+                val clock = SyncTimeFormatter.formatClock(session.finishedAt)
+                if (clock != null) {
+                    SyncNotificationText(
+                        R.string.notification_sync_done_at,
+                        listOf(clock, session.created, session.updated, session.deleted)
+                    )
+                } else {
+                    SyncNotificationText(
+                        R.string.notification_sync_done,
+                        listOf(session.created, session.updated, session.deleted)
+                    )
+                }
+            }
+            session.status == "warning" -> SyncNotificationText(R.string.notification_sync_warning)
+            session.status == "failed" -> SyncNotificationText(R.string.notification_sync_failed)
+            session.status == "interrupted" -> SyncNotificationText(R.string.notification_sync_interrupted)
+            else -> SyncNotificationText(R.string.notification_text)
+        }
+    }
+}

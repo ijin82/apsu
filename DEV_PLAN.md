@@ -54,9 +54,9 @@ Updated after Iterations 1–6, 8–23:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
-| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `internal/jniunicode`, `cmd/server` | total 86.5%; auth 94.4%, server 87.4%, storage 90.3%, discovery 95.8%, jniunicode 100.0%, cmd/server 26.2% |
-| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 74.5%; client 86.6%, dbus 54.3%, discovery 65.4%, keyring 79.4%, mount 91.8%, sync 82.7%, cmd/apsu 33.3% |
-| `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest`, `ApsuStateLoaderTest`, `PinPolicyTest` (32 JVM tests) | JaCoCo line coverage 18.0% overall (UI/Service mostly untested); floor 10% |
+| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `internal/jniunicode`, `cmd/server` | total 87.0%; auth 94.4%, server 88.1%, storage 90.3%, discovery 95.8%, jniunicode 100.0%, cmd/server 26.2% |
+| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 80.2%; client 87.5%, dbus 74.5%, discovery 65.4%, keyring 79.4%, mount 91.8%, sync 82.7%, cmd/apsu 50.7% |
+| `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest`, `ApsuStateLoaderTest`, `PinPolicyTest` (33 JVM tests) | JaCoCo line coverage 19.2% overall (UI/Service mostly untested); floor 10% |
 | `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests with coverage | `helpers.test.mjs` (18 Node tests) | lines 98.53%, branches 89.95%, functions 97.67% |
 | `scripts/` | Bash; shellcheck; Bats | 6 Bats tests + shellcheck | n/a |
 
@@ -181,7 +181,7 @@ Coordination notes:
 - [ ] **Iteration 24** — Android background reliability (implemented except `AND-11`; blocked by D3).
 - [x] **Iteration 25** — GNOME lifecycle and cleanup (manual verification pending).
 - [ ] **Iteration 26** — Contracts, localization, and structured UI (implemented except `GNOME-7`; blocked by D2).
-- [ ] **Iteration 27** — Repository hygiene and verification closure.
+- [ ] **Iteration 27** — Repository hygiene and verification closure (partially implemented; D4/D5, remote CI, and manual pass open).
 
 ---
 
@@ -910,7 +910,7 @@ Corrections applied while consolidating:
   `setOnlyAlertOnce`); de-duplicating unchanged notification updates remains open.
 - `HYG-7` is a duplicate of `SEC-8` and is not scheduled separately.
 
-Current review status: **77 records** — 13 open, 62 implemented (manual verification
+Current review status: **77 records** — 8 open, 67 implemented (manual verification
 pending), 0 partially addressed, 1 resolved (`HYG-3`), and 1 duplicate
 (`HYG-7`).
 
@@ -1269,7 +1269,7 @@ translated labels can be supplied without changing parsing behavior.
 
 ---
 
-## Iteration 27 — Repository Hygiene and Verification Closure (Planned)
+## Iteration 27 — Repository Hygiene and Verification Closure (Partially implemented; D4/D5 and remote/manual items open)
 
 **Goal:** remove stale artifacts, run the never-executed verification passes, and
 close the documented test/versioning gaps.
@@ -1282,15 +1282,15 @@ close the documented test/versioning gaps.
 - [ ] `HYG-4` — run CI remotely and record the first green/failed result.
 - [ ] `HYG-5` — run the Iteration 7 manual pass and tick only verified checklist
   items.
-- [ ] `HYG-6` — review README architecture wording against the four components.
-- [ ] `SEC-8` — move signing credentials out of the worktree, rotate if needed,
+- [x] `HYG-6` — review README architecture wording against the four components.
+- [x] `SEC-8` — move signing credentials out of the worktree, rotate if needed,
   and verify a release build using the new location.
 - [ ] `API-2` — document and audit versioning/release derivation and tag flow
   after D5.
-- [ ] `TEST-1` — close the listed core test gaps.
+- [x] `TEST-1` — close the listed core test gaps.
 - [ ] `TEST-2` — close the listed CLI/daemon test gaps.
-- [ ] `TEST-3` — extract and test the remaining Android pure logic.
-- [ ] `TEST-4` — keep GNOME helpers pure/key-based and document runtime-only
+- [x] `TEST-3` — extract and test the remaining Android pure logic.
+- [x] `TEST-4` — keep GNOME helpers pure/key-based and document runtime-only
   coverage limits.
 
 **Note:** `HYG-7` is the same issue as `SEC-8`; no separate work item is tracked.
@@ -1298,6 +1298,29 @@ close the documented test/versioning gaps.
 **Verification:** clean repository/git status for generated artifacts, recorded CI
 run, completed manual-pass checklist, release build with the new signing location,
 and coverage above the recorded floors; `MANUAL_TESTS.md` → Review Iteration 27.
+
+**Notes:** signing credentials were moved out of the worktree into
+`~/.gradle/apsu-signing.properties` (mode 600); `android/local.properties` now
+contains only `sdk.dir`, and Gradle/scripts read `APSU_KEYSTORE_*` environment
+variables or that file. A release build and `signingReport` were run using the new
+location. The keystore/password was not rotated automatically because that changes
+the release signing identity; rotate it manually if it may have leaked. The README
+architecture section was reviewed against the four runtime components. Additional
+core coverage now includes a real HTTPS request against the TLS listener,
+start/stop idempotency, and buffered-writer flush failure; Android pure logic now
+covers PIN policy, service lifecycle state, notification text construction, shared
+event labels, and default-config escaping; Node tests cover the shared status and
+event vocabulary and contract fixtures. GNOME README now documents that Node
+coverage measures only `helpers.js`.
+
+**Still open:** `HYG-1`/`HYG-2` await D4 (the stale tracked debug metadata remains;
+the untracked root ZIP is not committed); `HYG-4` needs a remote CI push/PR;
+`HYG-5` needs a real-device and GNOME 45–48 manual pass; `API-2` awaits D5;
+`TEST-2` now covers mount/scan success, service install/start/stop/restart/status,
+daemon command bus-error handling, monitor start/stop, auto-mount/manual-unmount,
+force-unmount, successful pairing, background sync, and direct client session
+start/update/finish requests; only `daemonCmd`'s live session-bus success path
+remains an integration test.
 
 ---
 

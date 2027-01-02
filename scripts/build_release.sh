@@ -58,13 +58,25 @@ rm -rf "${ROOT_DIR}/android/app/src/main/jniLibs/armeabi-v7a" "${ROOT_DIR}/andro
 APSU_VERSION="${CLEAN_VERSION}" "${ROOT_DIR}/scripts/build_android_native.sh" arm64
 
 echo "Compiling Android application (version ${CLEAN_VERSION})..."
-if grep -q "RELEASE_STORE_FILE" "${ROOT_DIR}/android/local.properties" 2>/dev/null && \
-   grep -q "RELEASE_STORE_PASSWORD" "${ROOT_DIR}/android/local.properties" 2>/dev/null; then
-    echo "==> Detected release signing in local.properties. Building signed Release APK..."
+release_signing_configured() {
+    local properties="${HOME}/.gradle/apsu-signing.properties"
+    local store_file="${APSU_KEYSTORE_FILE:-}"
+    local store_password="${APSU_KEYSTORE_PASSWORD:-}"
+    local key_alias="${APSU_KEY_ALIAS:-}"
+    if [ -f "${properties}" ]; then
+        [ -n "${store_file}" ] || store_file="$(sed -n 's/^APSU_KEYSTORE_FILE=//p' "${properties}" | tail -n 1 | tr -d '\r')"
+        [ -n "${store_password}" ] || store_password="$(sed -n 's/^APSU_KEYSTORE_PASSWORD=//p' "${properties}" | tail -n 1 | tr -d '\r')"
+        [ -n "${key_alias}" ] || key_alias="$(sed -n 's/^APSU_KEY_ALIAS=//p' "${properties}" | tail -n 1 | tr -d '\r')"
+    fi
+    [ -n "${store_file}" ] && [ -n "${store_password}" ] && [ -n "${key_alias}" ] && [ -f "${store_file}" ]
+}
+
+if release_signing_configured; then
+    echo "==> Detected release signing in ~/.gradle/apsu-signing.properties or APSU_KEYSTORE_* environment variables. Building signed Release APK..."
     (cd "${ROOT_DIR}/android" && ./gradlew assembleRelease -PappVersion="${CLEAN_VERSION}" -PrequireNativeLibraries=true)
     APK_PATH="${ROOT_DIR}/android/app/build/outputs/apk/release/app-release.apk"
 else
-    echo "==> Release signing not configured in local.properties. Building Debug APK..."
+    echo "==> Release signing not configured. Building Debug APK..."
     (cd "${ROOT_DIR}/android" && ./gradlew assembleDebug -PappVersion="${CLEAN_VERSION}" -PrequireNativeLibraries=true)
     APK_PATH="${ROOT_DIR}/android/app/build/outputs/apk/debug/app-debug.apk"
 fi

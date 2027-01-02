@@ -191,13 +191,15 @@ native_libs_present() {
 }
 
 release_signing_configured() {
-    local properties="${ROOT_DIR}/android/local.properties"
-    [ -f "${properties}" ] || return 1
-
-    local store_file store_password key_alias
-    store_file="$(sed -n 's/^RELEASE_STORE_FILE=//p' "${properties}" | tail -n 1 | tr -d '\r')"
-    store_password="$(sed -n 's/^RELEASE_STORE_PASSWORD=//p' "${properties}" | tail -n 1 | tr -d '\r')"
-    key_alias="$(sed -n 's/^RELEASE_KEY_ALIAS=//p' "${properties}" | tail -n 1 | tr -d '\r')"
+    local properties="${HOME}/.gradle/apsu-signing.properties"
+    local store_file="${APSU_KEYSTORE_FILE:-}"
+    local store_password="${APSU_KEYSTORE_PASSWORD:-}"
+    local key_alias="${APSU_KEY_ALIAS:-}"
+    if [ -f "${properties}" ]; then
+        [ -n "${store_file}" ] || store_file="$(sed -n 's/^APSU_KEYSTORE_FILE=//p' "${properties}" | tail -n 1 | tr -d '\r')"
+        [ -n "${store_password}" ] || store_password="$(sed -n 's/^APSU_KEYSTORE_PASSWORD=//p' "${properties}" | tail -n 1 | tr -d '\r')"
+        [ -n "${key_alias}" ] || key_alias="$(sed -n 's/^APSU_KEY_ALIAS=//p' "${properties}" | tail -n 1 | tr -d '\r')"
+    fi
 
     [ -n "${store_file}" ] || return 1
     [ -n "${store_password}" ] || return 1
@@ -281,12 +283,12 @@ run_android_apk() {
             variant="release"
         else
             variant="debug"
-            print_warn "Release signing is not configured in android/local.properties; building a debug APK."
+            print_warn "Release signing is not configured in ~/.gradle/apsu-signing.properties or APSU_KEYSTORE_* environment variables; building a debug APK."
         fi
     fi
 
     if [ "${variant}" = "release" ] && ! release_signing_configured; then
-        die "Release signing is not configured in android/local.properties (or its keystore is missing). Use --android-variant debug or auto."
+        die "Release signing is not configured in ~/.gradle/apsu-signing.properties or APSU_KEYSTORE_* environment variables (or the keystore is missing). Use --android-variant debug or auto."
     fi
 
     local task apk_path

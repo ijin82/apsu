@@ -31,6 +31,7 @@ var rootCmd = &cobra.Command{
 
 var errCommandFailed = errors.New("command failed")
 var scanDevices = discovery.Scan
+var getMounter = mount.GetMounter
 var scanTimeout = 3 * time.Second
 
 func failCommand(format string, args ...interface{}) error {
@@ -222,7 +223,7 @@ var mountCmd = &cobra.Command{
 			fmt.Printf("⚠️ Failed to update the paired device: %v\n", err)
 		}
 
-		m := mount.GetMounter()
+		m := getMounter()
 		isMounted, mountErr := m.IsMounted(targetIP, targetPort)
 		if mountErr != nil {
 			fmt.Printf("⚠️ Could not inspect mount state: %v\n", mountErr)
@@ -252,7 +253,7 @@ var unmountCmd = &cobra.Command{
 		if err != nil {
 			return failCommand("❌ %v\n", err)
 		}
-		m := mount.GetMounter()
+		m := getMounter()
 
 		requestedName := ""
 		if len(args) > 0 {
@@ -283,7 +284,7 @@ var statusCmd = &cobra.Command{
 		if err != nil {
 			return failCommand("❌ %v\n", err)
 		}
-		m := mount.GetMounter()
+		m := getMounter()
 
 		fmt.Println("Apsu Multi-Device Status:")
 

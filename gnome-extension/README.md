@@ -82,6 +82,11 @@ node --test tests/gnome-extension/helpers.test.mjs
 The extension itself is tested manually in a GNOME Shell session; see the project
 `MANUAL_TESTS.md`.
 
+Coverage from the Node tests applies only to `helpers.js`; the GNOME Shell proxy,
+menu, dialog, and Quick Settings behaviour is runtime-only and is verified
+manually. Keep decisions that can be made from data in pure helpers so they remain
+testable without mocking GNOME Shell.
+
 ## Lifecycle and Mount Policy
 
 Switching the Quick Settings toggle off or disabling the extension stops any
