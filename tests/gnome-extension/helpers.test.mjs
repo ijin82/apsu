@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 
 import {
     buildDavUri,
@@ -14,6 +15,7 @@ import {
     isDeviceSyncing,
     isForbiddenSyncPath,
     isValidHost,
+    isValidPin,
     normalizePort,
     parseDevicesJson,
     parseDevicesResult,
@@ -242,6 +244,40 @@ test('endpoint helpers build DAV URIs and validate hosts/ports', () => {
     assert.equal(normalizePort(70000), 8484);
     assert.equal(normalizePort('nope', 1234), 1234);
     assert.equal(normalizePort(1.5), 8484);
+});
+
+test('PIN validation accepts exactly six digits', () => {
+    assert.equal(isValidPin('123456'), true);
+    assert.equal(isValidPin('000000'), true);
+    assert.equal(isValidPin('12345'), false);
+    assert.equal(isValidPin('1234567'), false);
+    assert.equal(isValidPin('12a456'), false);
+    assert.equal(isValidPin(' 123456'), false);
+    assert.equal(isValidPin(null), false);
+    assert.equal(isValidPin(123456), false);
+});
+
+test('extension uses only D-Bus methods declared in the shared interface XML', () => {
+    const xmlPath = new URL('../../gnome-extension/org.apsu.Daemon.xml', import.meta.url);
+    const extensionPath = new URL('../../gnome-extension/extension.js', import.meta.url);
+    const xml = readFileSync(xmlPath, 'utf8');
+    const extensionSource = readFileSync(extensionPath, 'utf8');
+
+    const declared = new Set(
+        [...xml.matchAll(/<method name="([^"]+)"/g)].map(match => match[1])
+    );
+    const used = new Set(
+        [...extensionSource.matchAll(/\._proxy\.([A-Za-z0-9_]+)Remote\(/g)].map(match => match[1])
+    );
+    for (const method of used) {
+        assert.equal(declared.has(method), true, `extension uses undeclared D-Bus method ${method}`);
+    }
+});
+
+test('extension no longer contains the developer fallback IP', () => {
+    const extensionPath = new URL('../../gnome-extension/extension.js', import.meta.url);
+    const extensionSource = readFileSync(extensionPath, 'utf8');
+    assert.equal(extensionSource.includes('192.168.3.40'), false);
 });
 
 test('sync mapping helpers protect root and home paths', () => {

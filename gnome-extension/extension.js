@@ -20,6 +20,7 @@ import {
     getQuickToggleState,
     isDeviceSyncing,
     isValidHost,
+    isValidPin,
     normalizePort,
     parseDevicesResult,
     parsePairResult,
@@ -30,108 +31,20 @@ import {
     validateSyncMappings,
 } from './helpers.js';
 
-const ApsuIface = `
-<node>
-  <interface name="org.apsu.Daemon">
-    <method name="GetStatus">
-      <arg type="b" direction="out" name="phoneFound"/>
-      <arg type="s" direction="out" name="phoneName"/>
-      <arg type="s" direction="out" name="phoneIP"/>
-      <arg type="i" direction="out" name="phonePort"/>
-      <arg type="b" direction="out" name="isMounted"/>
-    </method>
-    <method name="Pair">
-      <arg type="s" direction="in" name="pin"/>
-      <arg type="s" direction="in" name="ip"/>
-      <arg type="i" direction="in" name="port"/>
-      <arg type="b" direction="out" name="success"/>
-      <arg type="s" direction="out" name="serverName"/>
-      <arg type="s" direction="out" name="errorMsg"/>
-    </method>
-    <method name="Mount">
-      <arg type="b" direction="out" name="success"/>
-      <arg type="s" direction="out" name="message"/>
-    </method>
-    <method name="Unmount">
-      <arg type="b" direction="out" name="success"/>
-      <arg type="s" direction="out" name="message"/>
-    </method>
-    <method name="OpenInNautilus">
-      <arg type="b" direction="out" name="success"/>
-    </method>
-    <method name="GetDevicesJSON">
-      <arg type="s" direction="out" name="jsonString"/>
-    </method>
-    <method name="MountDevice">
-      <arg type="s" direction="in" name="name"/>
-      <arg type="s" direction="in" name="ip"/>
-      <arg type="i" direction="in" name="port"/>
-      <arg type="b" direction="out" name="success"/>
-      <arg type="s" direction="out" name="message"/>
-    </method>
-    <method name="UnmountDevice">
-      <arg type="s" direction="in" name="name"/>
-      <arg type="s" direction="in" name="ip"/>
-      <arg type="i" direction="in" name="port"/>
-      <arg type="b" direction="out" name="success"/>
-      <arg type="s" direction="out" name="message"/>
-    </method>
-    <method name="OpenDeviceInFileManager">
-      <arg type="s" direction="in" name="name"/>
-      <arg type="s" direction="in" name="ip"/>
-      <arg type="i" direction="in" name="port"/>
-      <arg type="b" direction="out" name="success"/>
-    </method>
-    <method name="GetSyncFolders">
-      <arg type="s" direction="in" name="name"/>
-      <arg type="s" direction="in" name="ip"/>
-      <arg type="i" direction="in" name="port"/>
-      <arg type="s" direction="out" name="jsonString"/>
-    </method>
-    <method name="SetSyncFolderMapping">
-      <arg type="s" direction="in" name="name"/>
-      <arg type="s" direction="in" name="remoteFolder"/>
-      <arg type="s" direction="in" name="localPath"/>
-      <arg type="b" direction="out" name="success"/>
-    </method>
-    <method name="SetSyncFolderMappings">
-      <arg type="s" direction="in" name="name"/>
-      <arg type="s" direction="in" name="jsonMappings"/>
-      <arg type="b" direction="out" name="success"/>
-    </method>
-    <method name="SyncDevice">
-      <arg type="s" direction="in" name="name"/>
-      <arg type="s" direction="in" name="ip"/>
-      <arg type="i" direction="in" name="port"/>
-      <arg type="b" direction="in" name="allowMassDeletion"/>
-      <arg type="b" direction="out" name="success"/>
-      <arg type="s" direction="out" name="summaryMsg"/>
-      <arg type="s" direction="out" name="errorMsg"/>
-    </method>
-    <method name="GetSyncHistory">
-      <arg type="i" direction="in" name="limit"/>
-      <arg type="s" direction="out" name="jsonString"/>
-    </method>
-    <method name="ClearSyncHistory">
-      <arg type="b" direction="out" name="success"/>
-    </method>
-    <method name="GetProtectedSyncPaths">
-      <arg type="s" direction="out" name="jsonString"/>
-    </method>
-    <signal name="StatusChanged">
-      <arg type="b" name="phoneFound"/>
-      <arg type="b" name="isMounted"/>
-    </signal>
-    <signal name="SyncStarted">
-      <arg type="s" name="name"/>
-    </signal>
-    <signal name="SyncCompleted">
-      <arg type="s" name="name"/>
-      <arg type="b" name="success"/>
-      <arg type="s" name="message"/>
-    </signal>
-  </interface>
-</node>`;
+function loadInterfaceXml() {
+    const [extensionPath] = GLib.filename_from_uri(import.meta.url);
+    const interfacePath = GLib.build_filenamev([
+        GLib.path_get_dirname(extensionPath),
+        'org.apsu.Daemon.xml',
+    ]);
+    const [ok, contents] = GLib.file_get_contents(interfacePath);
+    if (!ok) {
+        throw new Error(`apsu: failed to read D-Bus interface XML at ${interfacePath}`);
+    }
+    return new TextDecoder('utf-8').decode(contents);
+}
+
+const ApsuIface = loadInterfaceXml();
 
 const ApsuProxy = Gio.DBusProxy.makeProxyWrapper(ApsuIface);
 
@@ -142,35 +55,37 @@ class ApsuPairDialog extends ModalDialog.ModalDialog {
         super._init({ styleClass: 'apsu-pair-dialog' });
         this._ext = extension;
         this._targetDev = targetDev;
+        this._destroyed = false;
 
         const content = new St.BoxLayout({
             vertical: true,
-            style: 'padding: 20px; spacing: 14px; min-width: 320px;',
+            style_class: 'apsu-dialog-content apsu-pair-dialog-content',
+            spacing: 14,
         });
 
         const devTitle = targetDev ? `Pair with ${targetDev.name || 'Phone'}` : 'Pair with Phone';
         const title = new St.Label({
             text: devTitle,
-            style: 'font-weight: bold; font-size: 1.3em; text-align: center;',
+            style_class: 'apsu-dialog-title',
         });
         content.add_child(title);
 
         const desc = new St.Label({
             text: 'Enter the 6-digit PIN displayed on your phone:',
-            style: 'text-align: center; color: #9a9996;',
+            style_class: 'apsu-dialog-description',
         });
         content.add_child(desc);
 
         this._entry = new St.Entry({
             hint_text: 'PIN code (e.g. 123456)',
             can_focus: true,
-            style: 'font-size: 1.4em; text-align: center; padding: 10px;',
+            style_class: 'apsu-pin-entry',
         });
         content.add_child(this._entry);
 
         this._errorLabel = new St.Label({
             text: '',
-            style: 'color: #e01b24; font-size: 0.9em; text-align: center;',
+            style_class: 'apsu-error-label',
         });
         this._errorLabel.visible = false;
         content.add_child(this._errorLabel);
@@ -193,7 +108,7 @@ class ApsuPairDialog extends ModalDialog.ModalDialog {
 
     _onPair() {
         const pin = this._entry.get_text().trim();
-        if (pin.length !== 6) {
+        if (!isValidPin(pin)) {
             this._errorLabel.text = 'PIN must be exactly 6 digits';
             this._errorLabel.visible = true;
             return;
@@ -207,6 +122,9 @@ class ApsuPairDialog extends ModalDialog.ModalDialog {
         const targetPort = this._targetDev ? (this._targetDev.port || 8484) : 8484;
 
         this._ext.pairWithPhone(pin, targetIP, targetPort, (success, serverName, errorMsg) => {
+            if (this._destroyed || !this._pairButton || !this._errorLabel) {
+                return;
+            }
             if (success) {
                 this.close();
                 Main.notify('apsu', `Successfully paired with ${serverName}!`);
@@ -223,6 +141,7 @@ class ApsuPairDialog extends ModalDialog.ModalDialog {
     }
 
     destroy() {
+        this._destroyed = true;
         if (this._entry) {
             this._entry.destroy();
             this._entry = null;
@@ -247,34 +166,39 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
         this._targetDev = targetDev;
         this._entries = {};
         this._protectedPaths = getDefaultProtectedSyncPolicy(GLib.get_home_dir());
+        this._destroyed = false;
+        this._browseProc = null;
+        this._browseGeneration = 0;
 
         const content = new St.BoxLayout({
             vertical: true,
-            style: 'padding: 20px; spacing: 14px; min-width: 560px; max-width: 720px;',
+            style_class: 'apsu-dialog-content apsu-settings-dialog-content',
+            spacing: 14,
         });
 
         const devName = targetDev ? (targetDev.name || 'Phone') : 'Phone';
         const title = new St.Label({
             text: `Sync Settings - ${devName}`,
-            style: 'font-weight: bold; font-size: 1.3em; text-align: center;',
+            style_class: 'apsu-dialog-title',
         });
         content.add_child(title);
 
         const desc = new St.Label({
             text: 'Map each phone sync folder to a desktop source folder (Desktop ➔ Phone One-Way Sync):',
-            style: 'color: #9a9996; font-size: 0.95em;',
+            style_class: 'apsu-dialog-description',
         });
         content.add_child(desc);
 
         this._foldersContainer = new St.BoxLayout({
             vertical: true,
-            style: 'spacing: 12px; margin-top: 10px;',
+            style_class: 'apsu-folders-container',
+            spacing: 12,
         });
         content.add_child(this._foldersContainer);
 
         const loadingLabel = new St.Label({
             text: 'Loading syncable folders from phone...',
-            style: 'color: #9a9996; font-style: italic;',
+            style_class: 'apsu-loading-label',
         });
         this._foldersContainer.add_child(loadingLabel);
 
@@ -300,7 +224,7 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
     _loadProtectedPaths() {
         if (!this._ext._proxy) return;
         this._ext._proxy.GetProtectedSyncPathsRemote((result, err) => {
-            if (err || !result || !result[0] || !this._foldersContainer) return;
+            if (this._destroyed || err || !result || !result[0] || !this._foldersContainer) return;
             const policy = parseProtectedSyncPathsJson(result[0]);
             if (policy) {
                 this._protectedPaths = policy;
@@ -316,11 +240,12 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
         const devPort = this._targetDev ? (this._targetDev.port || 8484) : 8484;
 
         this._ext._proxy.GetSyncFoldersRemote(devName, devIP, devPort, (result, err) => {
+            if (this._destroyed || !this._foldersContainer) return;
             this._foldersContainer.destroy_all_children();
             if (err || !result || !result[0]) {
                 const errLabel = new St.Label({
                     text: 'Failed to retrieve sync folders from phone. Ensure phone is online and paired.',
-                    style: 'color: #e01b24;',
+                    style_class: 'apsu-error-label',
                 });
                 this._foldersContainer.add_child(errLabel);
                 return;
@@ -331,7 +256,7 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
             if (folders.length === 0) {
                 const emptyLabel = new St.Label({
                     text: 'No syncable folders found on phone. In the phone app, enable "Syncable folder" when sharing a folder.',
-                    style: 'color: #9a9996; font-style: italic;',
+                    style_class: 'apsu-loading-label',
                 });
                 this._foldersContainer.add_child(emptyLabel);
                 return;
@@ -340,14 +265,19 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
             folders.forEach(f => {
                 const folderBox = new St.BoxLayout({
                     vertical: true,
-                    style: 'spacing: 6px; padding: 10px; background-color: rgba(255,255,255,0.06); border-radius: 8px;',
+                    style_class: 'apsu-folder-card',
+                    spacing: 6,
                 });
 
-                const headerBox = new St.BoxLayout({ vertical: false, style: 'spacing: 8px;' });
+                const headerBox = new St.BoxLayout({
+                    vertical: false,
+                    style_class: 'apsu-folder-header',
+                    spacing: 8,
+                });
                 const icon = new St.Icon({ icon_name: 'folder-symbolic', icon_size: 16 });
                 const nameLabel = new St.Label({
                     text: `Phone Target: ${f.name}`,
-                    style: 'font-weight: bold; font-size: 1.05em;',
+                    style_class: 'apsu-folder-name',
                 });
                 headerBox.add_child(icon);
                 headerBox.add_child(nameLabel);
@@ -355,22 +285,22 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
 
                 const rowBox = new St.BoxLayout({
                     vertical: false,
-                    style: 'spacing: 8px; margin-top: 4px;',
+                    style_class: 'apsu-folder-row',
+                    spacing: 8,
                 });
 
                 const entry = new St.Entry({
                     text: f.localPath || '',
                     hint_text: 'Not synced (click Browse or type path)',
                     can_focus: true,
-                    style: 'padding: 6px 10px; font-size: 0.95em; min-width: 310px;',
+                    style_class: 'apsu-folder-entry',
                 });
                 this._entries[f.name] = entry;
                 rowBox.add_child(entry);
 
                 const browseBtn = new St.Button({
                     label: 'Browse...',
-                    style_class: 'button',
-                    style: 'padding: 6px 12px;',
+                    style_class: 'button apsu-small-button',
                     can_focus: true,
                 });
                 browseBtn.connect('clicked', () => {
@@ -380,8 +310,7 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
 
                 const dontSyncBtn = new St.Button({
                     label: "Don't sync",
-                    style_class: 'button',
-                    style: 'padding: 6px 12px;',
+                    style_class: 'button apsu-small-button',
                     can_focus: true,
                 });
                 dontSyncBtn.connect('clicked', () => {
@@ -397,6 +326,8 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
 
     _onBrowse(folderName, entry, browseBtn) {
         if (browseBtn) browseBtn.reactive = false;
+        const generation = ++this._browseGeneration;
+        this._cancelBrowse();
 
         const hadModal = this._hasModal;
         if (hadModal) {
@@ -407,6 +338,7 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
         this.hide();
 
         const restoreModal = () => {
+            if (this._destroyed) return;
             if (browseBtn) browseBtn.reactive = true;
             this.show();
             if (hadModal && !this._hasModal) {
@@ -420,7 +352,6 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
                 flags: Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE,
             });
             launcher.set_environ(GLib.get_environ());
-            launcher.setenv('GDK_BACKEND', 'x11', true);
 
             const argv = [
                 'zenity',
@@ -436,8 +367,18 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
             }
 
             const proc = launcher.spawnv(argv);
+            this._browseProc = proc;
 
             proc.communicate_utf8_async(null, null, (p, res) => {
+                if (this._browseProc === p) {
+                    this._browseProc = null;
+                }
+                if (this._destroyed) {
+                    return;
+                }
+                if (generation !== this._browseGeneration) {
+                    return;
+                }
                 try {
                     const [ok, stdout] = p.communicate_utf8_finish(res);
                     if (ok && stdout) {
@@ -453,7 +394,17 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
                 }
             });
         } catch (e) {
+            Main.notify('apsu', 'Folder picker requires zenity; install it or type the path manually.');
             restoreModal();
+        }
+    }
+
+    _cancelBrowse() {
+        if (this._browseProc) {
+            try {
+                this._browseProc.force_exit();
+            } catch (e) {}
+            this._browseProc = null;
         }
     }
 
@@ -471,7 +422,7 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
         }
 
         this._ext._proxy.SetSyncFolderMappingsRemote(devName, JSON.stringify(validation.mappings), () => {
-            if (this._ext) {
+            if (!this._destroyed && this._ext) {
                 this._ext._refreshStatus();
             }
         });
@@ -481,6 +432,8 @@ class ApsuSettingsDialog extends ModalDialog.ModalDialog {
     }
 
     destroy() {
+        this._destroyed = true;
+        this._cancelBrowse();
         if (this._foldersContainer) {
             this._foldersContainer.destroy();
             this._foldersContainer = null;
@@ -500,25 +453,28 @@ class ApsuHistoryDialog extends ModalDialog.ModalDialog {
     _init(extension) {
         super._init({ styleClass: 'apsu-history-dialog' });
         this._ext = extension;
+        this._destroyed = false;
 
         const content = new St.BoxLayout({
             vertical: true,
-            style: 'padding: 20px; spacing: 12px; min-width: 560px; max-width: 760px;',
+            style_class: 'apsu-dialog-content apsu-history-dialog-content',
+            spacing: 12,
         });
         const title = new St.Label({
             text: 'Sync History',
-            style: 'font-weight: bold; font-size: 1.3em; text-align: center;',
+            style_class: 'apsu-dialog-title',
         });
         content.add_child(title);
 
         this._list = new St.BoxLayout({
             vertical: true,
-            style: 'spacing: 10px;',
+            style_class: 'apsu-history-list',
+            spacing: 10,
         });
         const scroll = new St.ScrollView({
             hscrollbar_policy: St.PolicyType.NEVER,
             vscrollbar_policy: St.PolicyType.AUTOMATIC,
-            style: 'max-height: 420px; min-height: 200px;',
+            style_class: 'apsu-history-scroll',
         });
         scroll.add_child(this._list);
         content.add_child(scroll);
@@ -542,33 +498,34 @@ class ApsuHistoryDialog extends ModalDialog.ModalDialog {
     _load() {
         if (!this._ext || !this._ext._proxy) return;
         this._ext._proxy.GetSyncHistoryRemote(10, (result, err) => {
+            if (this._destroyed || !this._list) return;
             const sessions = (err || !result || !result[0]) ? [] : parseSyncHistoryJson(result[0]);
             if (this._clearButton) {
                 this._clearButton.reactive = sessions.length > 0;
             }
             this._list.destroy_all_children();
             if (sessions.length === 0) {
-                this._list.add_child(new St.Label({
-                    text: 'No sync sessions recorded yet.',
-                    style: 'color: #9a9996; font-style: italic;',
+                    this._list.add_child(new St.Label({
+                        text: 'No sync sessions recorded yet.',
+                        style_class: 'apsu-loading-label',
                 }));
                 return;
             }
             for (const session of sessions) {
                 this._list.add_child(new St.Label({
                     text: session.header || '',
-                    style: 'font-weight: bold;',
+                    style_class: 'apsu-history-header',
                 }));
                 if (session.status || session.summary) {
                     this._list.add_child(new St.Label({
                         text: `${session.status || ''}${session.summary ? ': ' + session.summary : ''}`,
-                        style: 'font-size: 0.9em; color: #9a9996;',
+                        style_class: 'apsu-history-status',
                     }));
                 }
                 for (const line of (session.lines || [])) {
                     const lineLabel = new St.Label({
                         text: line,
-                        style: 'font-size: 0.85em;',
+                        style_class: 'apsu-history-line',
                     });
                     lineLabel.clutter_text.line_wrap = true;
                     this._list.add_child(lineLabel);
@@ -582,6 +539,7 @@ class ApsuHistoryDialog extends ModalDialog.ModalDialog {
         if (!this._ext || !this._ext._proxy || !this._clearButton) return;
         this._clearButton.reactive = false;
         this._ext._proxy.ClearSyncHistoryRemote((result, err) => {
+            if (this._destroyed) return;
             if (err || !result || !result[0]) {
                 if (this._clearButton) this._clearButton.reactive = true;
                 return;
@@ -591,6 +549,7 @@ class ApsuHistoryDialog extends ModalDialog.ModalDialog {
     }
 
     destroy() {
+        this._destroyed = true;
         this._list = null;
         this._clearButton = null;
         this._ext = null;
@@ -699,10 +658,17 @@ class ApsuSystemIndicator extends QuickSettings.SystemIndicator {
 
 export default class ApsuExtension extends Extension {
     enable() {
+        this._enabled = true;
         this._isActive = false;
         this._phoneIP = '';
         this._phonePort = 8484;
         this._daemonProc = null;
+        this._dbusGeneration = 0;
+        this._proxy = null;
+        this._signalId = null;
+        this._syncStartedSignalId = null;
+        this._syncSignalId = null;
+        this._ownerNotifyId = null;
         this._pairDialog = null;
         this._pairDialogClosedId = null;
         this._settingsDialog = null;
@@ -736,60 +702,11 @@ export default class ApsuExtension extends Extension {
     }
 
     disable() {
+        this._enabled = false;
         this._stopPolling();
-
-        if (this._pairDialog) {
-            if (this._pairDialogClosedId) {
-                this._pairDialog.disconnect(this._pairDialogClosedId);
-                this._pairDialogClosedId = null;
-            }
-            this._pairDialog.close();
-            this._pairDialog.destroy();
-            this._pairDialog = null;
-        }
-        this._pairDialogClosedId = null;
-
-        if (this._settingsDialog) {
-            if (this._settingsDialogClosedId) {
-                this._settingsDialog.disconnect(this._settingsDialogClosedId);
-                this._settingsDialogClosedId = null;
-            }
-            this._settingsDialog.close();
-            this._settingsDialog.destroy();
-            this._settingsDialog = null;
-        }
-        this._settingsDialogClosedId = null;
-
-        if (this._historyDialog) {
-            if (this._historyDialogClosedId) {
-                this._historyDialog.disconnect(this._historyDialogClosedId);
-                this._historyDialogClosedId = null;
-            }
-            this._historyDialog.close();
-            this._historyDialog.destroy();
-            this._historyDialog = null;
-        }
-        this._historyDialogClosedId = null;
-
-        if (this._signalId && this._proxy) {
-            this._proxy.disconnectSignal(this._signalId);
-            this._signalId = null;
-        }
-
-        if (this._syncStartedSignalId && this._proxy) {
-            this._proxy.disconnectSignal(this._syncStartedSignalId);
-            this._syncStartedSignalId = null;
-        }
-
-        if (this._syncSignalId && this._proxy) {
-            this._proxy.disconnectSignal(this._syncSignalId);
-            this._syncSignalId = null;
-        }
-
-        if (this._ownerNotifyId && this._proxy) {
-            this._proxy.disconnect(this._ownerNotifyId);
-            this._ownerNotifyId = null;
-        }
+        this._closeDialogs();
+        this._teardownDBus();
+        this._teardownRuntime();
 
         if (this._devicesSection) {
             this._devicesSection.destroy();
@@ -820,7 +737,6 @@ export default class ApsuExtension extends Extension {
 
         this._syncingDevices = null;
         this._lastDevices = null;
-        this._proxy = null;
     }
 
     _cleanupQuickSettings() {
@@ -831,7 +747,11 @@ export default class ApsuExtension extends Extension {
                 for (const child of qsMenu._grid.get_children()) {
                     if (this._qsIndicator && child === this._qsIndicator.quickSettingsToggle)
                         continue;
-                    if (child.title === 'apsu' || child.title === 'Apsu' || child._isApsuToggle || child._ext !== undefined || child.constructor?.name === 'ApsuQuickToggle') {
+                    const ownedToggle = Boolean(
+                        (child._isApsuToggle && child._ext?.uuid === this.uuid)
+                        || (child.constructor?.name === 'ApsuQuickToggle' && child._ext?.uuid === this.uuid)
+                    );
+                    if (ownedToggle) {
                         itemsToRemove.push(child);
                     }
                 }
@@ -853,7 +773,9 @@ export default class ApsuExtension extends Extension {
                 for (const child of indicatorsBox.get_children()) {
                     if (child === this._qsIndicator)
                         continue;
-                    if (child._isApsuIndicator || child.constructor?.name === 'ApsuSystemIndicator') {
+                    const ownedIndicator = (child._isApsuIndicator || child.constructor?.name === 'ApsuSystemIndicator')
+                        && child.quickSettingsToggle?._ext?.uuid === this.uuid;
+                    if (ownedIndicator) {
                         indicatorsToRemove.push(child);
                     }
                 }
@@ -862,6 +784,61 @@ export default class ApsuExtension extends Extension {
                 }
             }
         } catch (e) {}
+    }
+
+    _teardownRuntime() {
+        this._stopPolling();
+        if (this._syncingDevices) {
+            this._syncingDevices.clear();
+        }
+        this._renderedDevicesKey = '';
+        this._stopDaemon();
+        this._isActive = false;
+        if (this._indicator) {
+            this._indicator.visible = false;
+        }
+    }
+
+    _closeDialogs() {
+        for (const [dialogKey, closedIdKey] of [
+            ['_pairDialog', '_pairDialogClosedId'],
+            ['_settingsDialog', '_settingsDialogClosedId'],
+            ['_historyDialog', '_historyDialogClosedId'],
+        ]) {
+            const dialog = this[dialogKey];
+            if (!dialog) {
+                this[closedIdKey] = null;
+                continue;
+            }
+            if (this[closedIdKey]) {
+                dialog.disconnect(this[closedIdKey]);
+                this[closedIdKey] = null;
+            }
+            dialog.close();
+            dialog.destroy();
+            this[dialogKey] = null;
+        }
+    }
+
+    _teardownDBus() {
+        if (this._signalId && this._proxy) {
+            this._proxy.disconnectSignal(this._signalId);
+        }
+        if (this._syncStartedSignalId && this._proxy) {
+            this._proxy.disconnectSignal(this._syncStartedSignalId);
+        }
+        if (this._syncSignalId && this._proxy) {
+            this._proxy.disconnectSignal(this._syncSignalId);
+        }
+        if (this._ownerNotifyId && this._proxy) {
+            this._proxy.disconnect(this._ownerNotifyId);
+        }
+        this._signalId = null;
+        this._syncStartedSignalId = null;
+        this._syncSignalId = null;
+        this._ownerNotifyId = null;
+        this._proxy = null;
+        this._dbusGeneration = (this._dbusGeneration || 0) + 1;
     }
 
     _buildPanelMenu() {
@@ -933,17 +910,16 @@ export default class ApsuExtension extends Extension {
             this._startDaemon();
             this._startPolling();
         } else {
-            this._stopDaemon();
-            this._stopPolling();
-            if (this._syncingDevices) {
-                this._syncingDevices.clear();
+            this._closeDialogs();
+            this._teardownRuntime();
+            if (this._proxy) {
+                this._updateUIState([]);
             }
-            this._renderedDevicesKey = '';
-            this._updateUIState([]);
         }
     }
 
     _startDaemon() {
+        if (!this._enabled) return;
         try {
             GLib.spawn_command_line_async('systemctl --user start apsu.service');
         } catch (e) {
@@ -992,21 +968,8 @@ export default class ApsuExtension extends Extension {
         }
     }
 
-    _checkInitialDaemon() {
-        if (!this._proxy) return;
-
-        this._proxy.GetDevicesJSONRemote((result, error) => {
-            if (!error && result !== undefined) {
-                this._isActive = true;
-                this._indicator.visible = true;
-                this._startPolling();
-                this._refreshStatus();
-            }
-        });
-    }
-
     _startPolling() {
-        if (this._timerSource) return;
+        if (!this._enabled || this._timerSource) return;
         this._refreshStatus();
         this._timerSource = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 3, () => {
             this._refreshStatus();
@@ -1022,13 +985,22 @@ export default class ApsuExtension extends Extension {
     }
 
     _initDBus() {
+        if (!this._enabled || this._proxy) return;
+        this._teardownDBus();
+        const generation = this._dbusGeneration;
         try {
             this._proxy = new ApsuProxy(
                 Gio.DBus.session,
                 'org.apsu.Daemon',
                 '/org/apsu/Daemon',
                 (proxy, error) => {
+                    if (!this._enabled || generation !== this._dbusGeneration) {
+                        return;
+                    }
                     if (error) {
+                        if (this._proxy === proxy) {
+                            this._proxy = null;
+                        }
                         return;
                     }
 
@@ -1039,6 +1011,9 @@ export default class ApsuExtension extends Extension {
                     }
 
                     this._ownerNotifyId = proxy.connect('notify::g-name-owner', () => {
+                        if (!this._enabled || generation !== this._dbusGeneration) {
+                            return;
+                        }
                         const running = proxy.g_name_owner !== null;
                         this._isActive = running;
                         if (this._indicator) {
@@ -1057,9 +1032,15 @@ export default class ApsuExtension extends Extension {
                     });
 
                     this._signalId = proxy.connectSignal('StatusChanged', () => {
+                        if (!this._enabled || generation !== this._dbusGeneration) {
+                            return;
+                        }
                         this._refreshStatus();
                     });
                     this._syncStartedSignalId = proxy.connectSignal('SyncStarted', (_proxy, _sender, [device]) => {
+                        if (!this._enabled || generation !== this._dbusGeneration) {
+                            return;
+                        }
                         if (this._syncingDevices) {
                             this._syncingDevices.add(device);
                         }
@@ -1067,6 +1048,9 @@ export default class ApsuExtension extends Extension {
                         this._refreshStatus();
                     });
                     this._syncSignalId = proxy.connectSignal('SyncCompleted', (_proxy, _sender, [device, success, message]) => {
+                        if (!this._enabled || generation !== this._dbusGeneration) {
+                            return;
+                        }
                         if (this._syncingDevices) {
                             this._syncingDevices.delete(device);
                         }
@@ -1085,6 +1069,7 @@ export default class ApsuExtension extends Extension {
     }
 
     _refreshStatus() {
+        if (!this._enabled) return;
         if (!this._proxy) {
             this._initDBus();
             return;
@@ -1106,6 +1091,7 @@ export default class ApsuExtension extends Extension {
     }
 
     _updateUIState(devices = []) {
+        if (!this._enabled) return;
         this._lastDevices = devices;
         if (this._syncingDevices) {
             devices.forEach(d => {
@@ -1339,8 +1325,12 @@ export default class ApsuExtension extends Extension {
     }
 
     openDeviceInFileManager(name, ip, port) {
-        const targetIP = ip || this._phoneIP || '192.168.3.40';
-        const targetPort = port || this._phonePort || 8484;
+        const targetIP = ip || this._phoneIP || '';
+        const targetPort = normalizePort(port || this._phonePort);
+        if (!isValidHost(targetIP)) {
+            Main.notify('apsu', 'No device selected. Pair or discover a phone first.');
+            return;
+        }
         const uri = buildDavUri(targetIP, targetPort);
         try {
             Gio.AppInfo.launch_default_for_uri(uri, null);

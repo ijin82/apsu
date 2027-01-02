@@ -51,6 +51,11 @@ if [ ! -f "${EXT_DIR}/helpers.js" ]; then
     exit 1
 fi
 
+if [ ! -f "${EXT_DIR}/org.apsu.Daemon.xml" ]; then
+    print_error "org.apsu.Daemon.xml not found in ${EXT_DIR}"
+    exit 1
+fi
+
 # Extract UUID and version from metadata.json
 UUID="$(grep -oP '"uuid":\s*"\K[^"]+' "${EXT_DIR}/metadata.json" || echo "apsu@ijin82.github.com")"
 VERSION="$(grep -oP '"version":\s*\K[0-9]+' "${EXT_DIR}/metadata.json" || echo "1")"
@@ -72,14 +77,15 @@ TARGET_ZIP="${OUT_DIR}/${ARCHIVE_BASENAME}"
 # 2. Package extension using gnome-extensions pack if available, otherwise zip fallback
 if command -v gnome-extensions >/dev/null 2>&1; then
     print_info "Using official 'gnome-extensions pack' utility..."
-    gnome-extensions pack "${EXT_DIR}" --out-dir="${OUT_DIR}" --force --extra-source=helpers.js
+    gnome-extensions pack "${EXT_DIR}" --out-dir="${OUT_DIR}" --force \
+        --extra-source=helpers.js --extra-source=org.apsu.Daemon.xml
 else
     print_warn "'gnome-extensions' tool not found. Falling back to 'zip'..."
     rm -f "${TARGET_ZIP}"
     (
         cd "${EXT_DIR}"
         # Package only runtime files required by GNOME Extensions (exclude docs/git files)
-        FILES_TO_PACK=(metadata.json extension.js helpers.js)
+        FILES_TO_PACK=(metadata.json extension.js helpers.js org.apsu.Daemon.xml)
         if [ -f stylesheet.css ]; then
             FILES_TO_PACK+=(stylesheet.css)
         fi

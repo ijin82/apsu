@@ -3,6 +3,7 @@ package auth
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -24,8 +25,8 @@ func TestPairingManager_Success(t *testing.T) {
 	mgr := NewPairingManager(store)
 
 	pin, duration := mgr.GeneratePIN()
-	if len(pin) != 6 {
-		t.Fatalf("expected 6-digit PIN, got %s", pin)
+	if !regexp.MustCompile(`^\d{6}$`).MatchString(pin) {
+		t.Fatalf("expected 6-digit PIN, got %q", pin)
 	}
 	if duration <= 0 {
 		t.Fatalf("expected positive duration, got %v", duration)

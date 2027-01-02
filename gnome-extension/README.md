@@ -27,6 +27,7 @@ The GNOME Shell extension serves as the desktop graphical frontend. To function,
 
 1. **Apsu Android App:** Running on your Android phone (sharing selected folders).
 2. **Apsu Linux CLI Daemon:** Running as a systemd user session service (`apsu daemon`, providing the `org.apsu.Daemon` D-Bus interface).
+3. **`zenity` (optional):** used by the Sync Settings folder picker. Without it, type the local source path manually; the rest of the extension works normally.
 
 For full installation of the desktop daemon and CLI, see the [main project instructions](https://github.com/ijin82/apsu).
 
@@ -42,7 +43,7 @@ EXT_DIR="${HOME}/.local/share/gnome-shell/extensions/apsu@ijin82.github.com"
 mkdir -p "${EXT_DIR}"
 
 # Copy extension files
-cp -r metadata.json extension.js stylesheet.css "${EXT_DIR}/"
+cp -r metadata.json extension.js helpers.js stylesheet.css org.apsu.Daemon.xml "${EXT_DIR}/"
 
 # Enable the extension
 gnome-extensions enable apsu@ijin82.github.com
@@ -80,6 +81,18 @@ node --test tests/gnome-extension/helpers.test.mjs
 
 The extension itself is tested manually in a GNOME Shell session; see the project
 `MANUAL_TESTS.md`.
+
+## Lifecycle and Mount Policy
+
+Switching the Quick Settings toggle off or disabling the extension stops any
+fallback `apsu daemon` child, stops the user `apsu.service`, and force-unmounts the
+known Apsu GVfs mounts for the paired devices. It does not delete data on the
+phone or in the desktop source folders. Enabling the extension again starts the
+service through systemd; mounts must be requested again from the menu.
+
+The D-Bus interface used by the extension is defined once in
+`org.apsu.Daemon.xml`, loaded at runtime, and checked against the Go service
+methods and extension call sites by the automated tests.
 
 ---
 

@@ -1,0 +1,85 @@
+<node>
+  <interface name="org.apsu.Daemon">
+    <method name="Pair">
+      <arg type="s" direction="in" name="pin"/>
+      <arg type="s" direction="in" name="ip"/>
+      <arg type="i" direction="in" name="port"/>
+      <arg type="b" direction="out" name="success"/>
+      <arg type="s" direction="out" name="serverName"/>
+      <arg type="s" direction="out" name="errorMsg"/>
+    </method>
+    <method name="Mount">
+      <arg type="b" direction="out" name="success"/>
+      <arg type="s" direction="out" name="message"/>
+    </method>
+    <method name="Unmount">
+      <arg type="b" direction="out" name="success"/>
+      <arg type="s" direction="out" name="message"/>
+    </method>
+    <method name="GetDevicesJSON">
+      <arg type="s" direction="out" name="jsonString"/>
+    </method>
+    <method name="MountDevice">
+      <arg type="s" direction="in" name="name"/>
+      <arg type="s" direction="in" name="ip"/>
+      <arg type="i" direction="in" name="port"/>
+      <arg type="b" direction="out" name="success"/>
+      <arg type="s" direction="out" name="message"/>
+    </method>
+    <method name="UnmountDevice">
+      <arg type="s" direction="in" name="name"/>
+      <arg type="s" direction="in" name="ip"/>
+      <arg type="i" direction="in" name="port"/>
+      <arg type="b" direction="out" name="success"/>
+      <arg type="s" direction="out" name="message"/>
+    </method>
+    <method name="OpenDeviceInFileManager">
+      <arg type="s" direction="in" name="name"/>
+      <arg type="s" direction="in" name="ip"/>
+      <arg type="i" direction="in" name="port"/>
+      <arg type="b" direction="out" name="success"/>
+    </method>
+    <method name="GetSyncFolders">
+      <arg type="s" direction="in" name="name"/>
+      <arg type="s" direction="in" name="ip"/>
+      <arg type="i" direction="in" name="port"/>
+      <arg type="s" direction="out" name="jsonString"/>
+    </method>
+    <method name="SetSyncFolderMappings">
+      <arg type="s" direction="in" name="name"/>
+      <arg type="s" direction="in" name="jsonMappings"/>
+      <arg type="b" direction="out" name="success"/>
+    </method>
+    <method name="SyncDevice">
+      <arg type="s" direction="in" name="name"/>
+      <arg type="s" direction="in" name="ip"/>
+      <arg type="i" direction="in" name="port"/>
+      <arg type="b" direction="in" name="allowMassDeletion"/>
+      <arg type="b" direction="out" name="success"/>
+      <arg type="s" direction="out" name="summaryMsg"/>
+      <arg type="s" direction="out" name="errorMsg"/>
+    </method>
+    <method name="GetSyncHistory">
+      <arg type="i" direction="in" name="limit"/>
+      <arg type="s" direction="out" name="jsonString"/>
+    </method>
+    <method name="ClearSyncHistory">
+      <arg type="b" direction="out" name="success"/>
+    </method>
+    <method name="GetProtectedSyncPaths">
+      <arg type="s" direction="out" name="jsonString"/>
+    </method>
+    <signal name="StatusChanged">
+      <arg type="b" name="phoneFound"/>
+      <arg type="b" name="isMounted"/>
+    </signal>
+    <signal name="SyncStarted">
+      <arg type="s" name="name"/>
+    </signal>
+    <signal name="SyncCompleted">
+      <arg type="s" name="name"/>
+      <arg type="b" name="success"/>
+      <arg type="s" name="message"/>
+    </signal>
+  </interface>
+</node>

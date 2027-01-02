@@ -86,7 +86,7 @@ func testServerAddress(t *testing.T, server *httptest.Server) (string, int) {
 	return host, port
 }
 
-func TestDaemonGetStatusAndDevicesJSON(t *testing.T) {
+func TestDaemonGetDevicesJSON(t *testing.T) {
 	d := newTestDaemon(t, &fakeMounter{})
 	d.phoneFound = true
 	d.phoneName = "Phone"
@@ -95,11 +95,6 @@ func TestDaemonGetStatusAndDevicesJSON(t *testing.T) {
 	d.isMounted = true
 	d.devices["192.0.2.1"] = DeviceStatus{Name: "Phone", IP: "192.0.2.1", Port: 8484, IsOnline: true, IsMounted: true, IsPaired: true}
 	d.devices["192.0.2.2"] = DeviceStatus{Name: "Tablet", IP: "192.0.2.2", Port: 8484, IsOnline: false}
-
-	found, name, ip, port, mounted, dbusErr := d.GetStatus()
-	if dbusErr != nil || !found || name != "Phone" || ip != "192.0.2.1" || port != 8484 || !mounted {
-		t.Fatalf("GetStatus() = found=%v name=%q ip=%q port=%d mounted=%v err=%v", found, name, ip, port, mounted, dbusErr)
-	}
 
 	raw, dbusErr := d.GetDevicesJSON()
 	if dbusErr != nil {
@@ -119,21 +114,8 @@ func TestDaemonGetStatusAndDevicesJSON(t *testing.T) {
 	}
 }
 
-func TestDaemonSetSyncFolderMappingValidation(t *testing.T) {
+func TestDaemonSetSyncFolderMappingsValidation(t *testing.T) {
 	d := newTestDaemon(t, &fakeMounter{})
-
-	if ok, err := d.SetSyncFolderMapping("", "Music", "/tmp/music"); ok || err == nil {
-		t.Fatalf("SetSyncFolderMapping() accepted an empty device name: ok=%v err=%v", ok, err)
-	}
-	if ok, err := d.SetSyncFolderMapping("Phone", "", "/tmp/music"); ok || err == nil {
-		t.Fatalf("SetSyncFolderMapping() accepted an empty remote folder: ok=%v err=%v", ok, err)
-	}
-	if ok, err := d.SetSyncFolderMapping("Phone", "Music", "/tmp/music"); !ok || err != nil {
-		t.Fatalf("SetSyncFolderMapping() failed: ok=%v err=%v", ok, err)
-	}
-	if got := keyring.GetSyncMappings("Phone")["Music"]; got != "/tmp/music" {
-		t.Fatalf("stored mapping = %q", got)
-	}
 
 	if ok, err := d.SetSyncFolderMappings("Phone", "{"); ok || err == nil {
 		t.Fatalf("SetSyncFolderMappings() accepted invalid JSON: ok=%v err=%v", ok, err)
@@ -240,8 +222,8 @@ func TestDaemonOpenInFileManager(t *testing.T) {
 
 	d.phoneIP = "192.0.2.1"
 	d.phonePort = 8484
-	if ok, dbusErr := d.OpenInNautilus(); !ok || dbusErr != nil {
-		t.Fatalf("OpenInNautilus() = ok=%v err=%v", ok, dbusErr)
+	if ok, dbusErr := d.OpenDeviceInFileManager("", "192.0.2.1", 8484); !ok || dbusErr != nil {
+		t.Fatalf("OpenDeviceInFileManager() = ok=%v err=%v", ok, dbusErr)
 	}
 	if mounter.openCalls != 1 {
 		t.Fatalf("open calls = %d, want 1", mounter.openCalls)

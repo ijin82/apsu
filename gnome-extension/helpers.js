@@ -230,8 +230,16 @@ export function getDevicesCacheKey(devices = [], syncingDevices = null) {
 }
 
 export function buildDavUri(ip, port, user = 'apsu') {
+    // Keep the mount URI shape in sync with the Go mounter
+    // (cli/internal/mount/mounter.go) and the API-1 contract tests.
     const credentials = user ? `${user}@` : '';
     return `dav://${credentials}${ip}:${port}/`;
+}
+
+export const PIN_PATTERN = /^\d{6}$/;
+
+export function isValidPin(pin) {
+    return typeof pin === 'string' && PIN_PATTERN.test(pin);
 }
 
 export function isValidHost(ip) {

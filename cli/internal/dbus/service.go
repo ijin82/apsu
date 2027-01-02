@@ -72,13 +72,6 @@ func NewDaemonService(conn *godbus.Conn) *DaemonService {
 	}
 }
 
-// GetStatus returns the status of the primary/last active device for backward compatibility.
-func (d *DaemonService) GetStatus() (bool, string, string, int, bool, *godbus.Error) {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	return d.phoneFound, d.phoneName, d.phoneIP, d.phonePort, d.isMounted, nil
-}
-
 // GetDevicesJSON returns the complete list of discovered and paired devices as a JSON string.
 func (d *DaemonService) GetDevicesJSON() (string, *godbus.Error) {
 	d.mu.RLock()
@@ -311,15 +304,6 @@ func (d *DaemonService) UnmountDevice(name string, ip string, port int) (bool, s
 	return true, "Unmounted successfully", nil
 }
 
-func (d *DaemonService) OpenInNautilus() (bool, *godbus.Error) {
-	d.mu.RLock()
-	targetIP := d.phoneIP
-	targetPort := d.phonePort
-	d.mu.RUnlock()
-
-	return d.OpenDeviceInFileManager("", targetIP, targetPort)
-}
-
 func (d *DaemonService) OpenDeviceInFileManager(name string, ip string, port int) (bool, *godbus.Error) {
 	d.mu.RLock()
 	targetIP := ip
@@ -454,17 +438,6 @@ func (d *DaemonService) ClearSyncHistory() (bool, *godbus.Error) {
 	}
 	if err := apsusync.ClearHistory(logPath); err != nil {
 		return false, godbus.NewError("org.apsu.Error.ClearFailed", []interface{}{err.Error()})
-	}
-	return true, nil
-}
-
-func (d *DaemonService) SetSyncFolderMapping(deviceName, remoteFolder, localPath string) (bool, *godbus.Error) {
-	if deviceName == "" || remoteFolder == "" {
-		return false, godbus.NewError("org.apsu.Error.InvalidArgs", []interface{}{"Device name and remote folder are required"})
-	}
-	err := keyring.SetSyncMapping(deviceName, remoteFolder, localPath)
-	if err != nil {
-		return false, godbus.NewError("org.apsu.Error.SaveFailed", []interface{}{err.Error()})
 	}
 	return true, nil
 }

@@ -663,7 +663,7 @@ fun ApsuMainScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     val p = pairPin!!
-                                    val formatted = if (p.length == 6) "${p.substring(0, 3)} ${p.substring(3)}" else p
+                                    val formatted = if (PinPolicy.isValid(p)) "${p.substring(0, 3)} ${p.substring(3)}" else p
                                     Text(
                                         formatted,
                                         fontWeight = FontWeight.Bold,

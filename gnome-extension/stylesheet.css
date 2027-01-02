@@ -1,27 +1,105 @@
-.apsu-indicator-offline,
-.qsync-indicator-offline {
+.apsu-indicator-offline {
     color: rgba(255, 255, 255, 0.4);
 }
 
-.apsu-indicator-online,
-.qsync-indicator-online {
+.apsu-indicator-online {
     color: #3584e4;
 }
 
-.apsu-indicator-mounted,
-.qsync-indicator-mounted {
+.apsu-indicator-mounted {
     color: #33d17a;
 }
 
-.apsu-menu-header,
-.qsync-menu-header {
-    font-weight: bold;
-    font-size: 1.1em;
-    padding-bottom: 4px;
+.apsu-dialog-content {
+    padding: 20px;
 }
 
-.apsu-menu-subtitle,
-.qsync-menu-subtitle {
-    font-size: 0.85em;
+.apsu-pair-dialog-content {
+    min-width: 320px;
+}
+
+.apsu-settings-dialog-content {
+    min-width: 560px;
+    max-width: 720px;
+}
+
+.apsu-history-dialog-content {
+    min-width: 560px;
+    max-width: 760px;
+}
+
+.apsu-dialog-title {
+    font-weight: bold;
+    font-size: 1.3em;
+    text-align: center;
+}
+
+.apsu-dialog-description {
+    text-align: center;
     color: #9a9996;
+    font-size: 0.95em;
+}
+
+.apsu-pin-entry {
+    font-size: 1.4em;
+    text-align: center;
+    padding: 10px;
+}
+
+.apsu-error-label {
+    color: #e01b24;
+    font-size: 0.9em;
+    text-align: center;
+}
+
+.apsu-folders-container {
+    margin-top: 10px;
+}
+
+.apsu-loading-label {
+    color: #9a9996;
+    font-style: italic;
+}
+
+.apsu-folder-card {
+    padding: 10px;
+    background-color: rgba(255, 255, 255, 0.06);
+    border-radius: 8px;
+}
+
+.apsu-folder-row {
+    margin-top: 4px;
+}
+
+.apsu-folder-name {
+    font-weight: bold;
+    font-size: 1.05em;
+}
+
+.apsu-folder-entry {
+    padding: 6px 10px;
+    font-size: 0.95em;
+    min-width: 310px;
+}
+
+.apsu-small-button {
+    padding: 6px 12px;
+}
+
+.apsu-history-scroll {
+    max-height: 420px;
+    min-height: 200px;
+}
+
+.apsu-history-header {
+    font-weight: bold;
+}
+
+.apsu-history-status {
+    font-size: 0.9em;
+    color: #9a9996;
+}
+
+.apsu-history-line {
+    font-size: 0.85em;
 }

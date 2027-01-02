@@ -55,9 +55,9 @@ Updated after Iterations 1–6, 8–23:
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
 | `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `internal/jniunicode`, `cmd/server` | total 86.5%; auth 94.4%, server 87.4%, storage 90.3%, discovery 95.8%, jniunicode 100.0%, cmd/server 26.2% |
-| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 74.9%; client 86.6%, dbus 55.3%, discovery 65.4%, keyring 79.4%, mount 91.8%, sync 84.4%, cmd/apsu 33.3% |
-| `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest`, `ApsuStateLoaderTest` (29 JVM tests) | JaCoCo line coverage 17.1% overall (UI/Service mostly untested); floor 10% |
-| `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests with coverage | `helpers.test.mjs` (13 Node tests) | lines 98.20%, branches 88.39%, functions 97.44% |
+| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 74.8%; client 86.6%, dbus 54.3%, discovery 65.4%, keyring 79.4%, mount 91.8%, sync 84.4%, cmd/apsu 33.3% |
+| `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest`, `ApsuStateLoaderTest`, `PinPolicyTest` (30 JVM tests) | JaCoCo line coverage 17.2% overall (UI/Service mostly untested); floor 10% |
+| `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests with coverage | `helpers.test.mjs` (16 Node tests) | lines 98.24%, branches 88.54%, functions 97.50% |
 | `scripts/` | Bash; shellcheck; Bats | 6 Bats tests + shellcheck | n/a |
 
 Unified local runner: `./scripts/test.sh`. CI workflow:
@@ -179,7 +179,7 @@ Coordination notes:
 - [x] **Iteration 22** — Core durability, consistency, and cleanup (manual verification pending).
 - [x] **Iteration 23** — CLI/daemon correctness (manual verification pending).
 - [ ] **Iteration 24** — Android background reliability (implemented except `AND-11`; blocked by D3).
-- [ ] **Iteration 25** — GNOME lifecycle and cleanup.
+- [x] **Iteration 25** — GNOME lifecycle and cleanup (manual verification pending).
 - [ ] **Iteration 26** — Contracts, localization, and structured UI.
 - [ ] **Iteration 27** — Repository hygiene and verification closure.
 
@@ -910,7 +910,7 @@ Corrections applied while consolidating:
   `setOnlyAlertOnce`); de-duplicating unchanged notification updates remains open.
 - `HYG-7` is a duplicate of `SEC-8` and is not scheduled separately.
 
-Current review status: **77 records** — 27 open, 48 implemented (manual verification
+Current review status: **77 records** — 17 open, 58 implemented (manual verification
 pending), 0 partially addressed, 1 resolved (`HYG-3`), and 1 duplicate
 (`HYG-7`).
 
@@ -1183,30 +1183,50 @@ performed in this environment.
 
 ---
 
-## Iteration 25 — GNOME Lifecycle and Cleanup (Planned)
+## Iteration 25 — GNOME Lifecycle and Cleanup (Implemented; manual verification pending)
 
 **Goal:** make the extension safe across daemon restarts, dialog closes, and
 disable/enable cycles, and remove its legacy/dead UI code.
 
-- [ ] `GNOME-1` — make D-Bus proxy/signal initialization idempotent and disconnect
+- [x] `GNOME-1` — make D-Bus proxy/signal initialization idempotent and disconnect
   old handlers before reconnecting.
-- [ ] `GNOME-2` — define one teardown path that stops the fallback daemon child
+- [x] `GNOME-2` — define one teardown path that stops the fallback daemon child
   and documents mount behavior when the extension is disabled.
-- [ ] `GNOME-3` — guard async dialog callbacks with generation/null checks.
-- [ ] `GNOME-4` — manage/kill the `zenity` subprocess, remove the forced X11
+- [x] `GNOME-3` — guard async dialog callbacks with generation/null checks.
+- [x] `GNOME-4` — manage/kill the `zenity` subprocess, remove the forced X11
   override, and document the picker dependency.
-- [ ] `GNOME-5` — only clean up Quick Settings toggles owned by Apsu.
-- [ ] `GNOME-6` — remove the dead `_checkInitialDaemon()` path.
-- [ ] `GNOME-8` — remove legacy `.qsync-*` rules, unused classes, and stale inline
+- [x] `GNOME-5` — only clean up Quick Settings toggles owned by Apsu.
+- [x] `GNOME-6` — remove the dead `_checkInitialDaemon()` path.
+- [x] `GNOME-8` — remove legacy `.qsync-*` rules, unused classes, and stale inline
   styles.
-- [ ] `GNOME-10` — establish one D-Bus interface source of truth and resolve the
+- [x] `GNOME-10` — establish one D-Bus interface source of truth and resolve the
   three dead methods.
-- [ ] `GNOME-11` — remove the hardcoded fallback IP and share the mount URI rule.
-- [ ] `GNOME-12` — validate six-digit PINs with one shared rule.
+- [x] `GNOME-11` — remove the hardcoded fallback IP and share the mount URI rule.
+- [x] `GNOME-12` — validate six-digit PINs with one shared rule.
 
 **Verification:** helper/contract tests where possible plus `MANUAL_TESTS.md` →
 Review Iteration 25 (daemon restarts, rapid dialog closes, Wayland picker, foreign
 Quick Settings toggle).
+
+**Notes:** the D-Bus interface now lives only in
+`gnome-extension/org.apsu.Daemon.xml` and is loaded at runtime. A Go test compares
+the XML methods with the exported `DaemonService` D-Bus methods, and a Node test
+checks that every `*Remote` call in the extension is declared. The unused
+`GetStatus`, `OpenInNautilus`, and `SetSyncFolderMapping` methods were removed.
+`_initDBus`/`_teardownDBus` now own all proxy and signal-handler cleanup, with
+generation and enabled guards so stale callbacks cannot reattach after disable.
+One `_teardownRuntime` path closes dialogs, stops polling, stops the fallback
+daemon child and user service, and force-unmounts known Apsu GVfs mounts; this
+policy is documented in `gnome-extension/README.md`. Dialog callbacks check their
+destroyed state (and the Zenity browse generation), the `zenity` child is tracked
+and force-exited on close, and the forced `GDK_BACKEND=x11` override was removed.
+Quick Settings cleanup only matches Apsu toggles/indicators owned by this
+extension UUID. Legacy `.qsync-*` and unused menu classes were removed, inline
+styles moved into named stylesheet classes, and the dead `_checkInitialDaemon`
+path was deleted. The developer fallback IP was removed, the shared `buildDavUri`
+rule is documented against the Go mounter, and PIN validation uses the same
+`^\d{6}$` rule in the GNOME helper, Android `PinPolicy`, and the core generator
+test.
 
 ---
 
