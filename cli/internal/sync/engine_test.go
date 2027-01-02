@@ -1,16 +1,21 @@
 package sync
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/xml"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -225,6 +230,55 @@ func TestIsProtectedPath(t *testing.T) {
 		if got != tt.protected {
 			t.Errorf("IsProtectedPath(%q) = %v (reason: %q), expected %v", tt.path, got, reason, tt.protected)
 		}
+	}
+}
+
+func TestSyncDeviceUsesPinnedTLS(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	var tlsHit atomic.Bool
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/info" {
+			http.NotFound(w, r)
+			return
+		}
+		tlsHit.Store(true)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"name":"TLS Phone","version":"1.6.0","folders":[]}`))
+	}))
+	defer server.Close()
+
+	parsed, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatalf("failed to parse TLS server URL: %v", err)
+	}
+	_, portString, err := net.SplitHostPort(parsed.Host)
+	if err != nil {
+		t.Fatalf("failed to parse TLS server port: %v", err)
+	}
+	tlsPort, err := strconv.Atoi(portString)
+	if err != nil {
+		t.Fatalf("failed to parse TLS port: %v", err)
+	}
+	sum := sha256.Sum256(server.Certificate().Raw)
+	fingerprint := strings.ToUpper(hex.EncodeToString(sum[:]))
+
+	if err := keyring.UpdatePairedDeviceSecure("TLS Phone", "127.0.0.1", 0, tlsPort, fingerprint, ""); err != nil {
+		t.Fatalf("UpdatePairedDeviceSecure() failed: %v", err)
+	}
+	engine := NewSyncEngine(nil)
+	_, summary, err := engine.SyncDevice("TLS Phone", "127.0.0.1", 0, "token")
+	if err != nil {
+		t.Fatalf("SyncDevice() over pinned TLS failed: %v", err)
+	}
+	if !tlsHit.Load() || !strings.Contains(summary, "No syncable folders") {
+		t.Fatalf("TLS sync result = hit=%v summary=%q", tlsHit.Load(), summary)
+	}
+
+	if err := keyring.UpdatePairedDeviceSecure("TLS Phone", "127.0.0.1", 0, tlsPort, strings.Repeat("A", 64), ""); err != nil {
+		t.Fatalf("UpdatePairedDeviceSecure() with wrong pin failed: %v", err)
+	}
+	if _, _, err := engine.SyncDevice("TLS Phone", "127.0.0.1", 0, "token"); err == nil {
+		t.Fatal("SyncDevice() accepted a mismatched TLS fingerprint")
 	}
 }
 

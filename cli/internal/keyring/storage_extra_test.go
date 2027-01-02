@@ -171,3 +171,26 @@ func TestUpdatePairedDeviceSecureFields(t *testing.T) {
 		t.Fatalf("empty device name changed paired devices: %d -> %d", before, len(after.PairedDevices))
 	}
 }
+
+func TestLookupDevice(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := UpdatePairedDeviceSecure("Secure Phone", "192.168.1.77", 8484, 8485, "CERT-FP", "token"); err != nil {
+		t.Fatalf("UpdatePairedDeviceSecure() failed: %v", err)
+	}
+	for _, tc := range []struct {
+		name string
+		ip   string
+	}{
+		{name: "Secure Phone"},
+		{name: "secure phone"},
+		{ip: "192.168.1.77"},
+	} {
+		dev, ok := LookupDevice(tc.name, tc.ip)
+		if !ok || dev.TLSPort != 8485 || dev.CertFingerprint != "CERT-FP" {
+			t.Fatalf("LookupDevice(%q, %q) = %+v, ok=%v", tc.name, tc.ip, dev, ok)
+		}
+	}
+	if _, ok := LookupDevice("missing", "192.0.2.1"); ok {
+		t.Fatal("LookupDevice() found an unknown device")
+	}
+}

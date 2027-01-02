@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -190,6 +191,129 @@ func TestFetchServerInfoAndName(t *testing.T) {
 	}
 }
 
+func TestSecureClientEndpointsUsePinnedTLS(t *testing.T) {
+	activity := time.Now().UTC().Truncate(time.Second)
+	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/info":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"name":"Secure Phone","version":"1.6.0","port":8484}`))
+		case "/api/auth/verify":
+			if r.Header.Get("Authorization") != "Bearer tls-token" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		case "/api/heartbeat":
+			if r.Header.Get("Authorization") != "Bearer tls-token" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"valid":true,"last_client_activity":"` + activity.Format(time.RFC3339) + `"}`))
+		case "/api/sync/session/start":
+			if r.Header.Get("Authorization") != "Bearer tls-token" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer tlsServer.Close()
+
+	cert := tlsServer.Certificate()
+	sum := sha256.Sum256(cert.Raw)
+	fingerprint := strings.ToUpper(hex.EncodeToString(sum[:]))
+	_, tlsPort := serverAddress(t, tlsServer)
+	host := "127.0.0.1"
+
+	info, err := FetchServerInfoSecure(host, 0, tlsPort, fingerprint)
+	if err != nil || info.Name != "Secure Phone" {
+		t.Fatalf("FetchServerInfoSecure() = %+v, err=%v", info, err)
+	}
+	if _, err := FetchServerInfoSecure(host, 0, tlsPort, strings.Repeat("A", 64)); err == nil {
+		t.Fatal("FetchServerInfoSecure() accepted a mismatched fingerprint")
+	}
+	if !VerifyTokenSecure(host, 0, tlsPort, fingerprint, "tls-token") {
+		t.Fatal("VerifyTokenSecure() rejected the pinned TLS token")
+	}
+	if VerifyTokenSecure(host, 0, tlsPort, strings.Repeat("A", 64), "tls-token") {
+		t.Fatal("VerifyTokenSecure() accepted a mismatched fingerprint")
+	}
+	got, err := SendHeartbeatSecure(host, 0, tlsPort, fingerprint, "tls-token")
+	if err != nil || !got.Equal(activity) {
+		t.Fatalf("SendHeartbeatSecure() = %v, err=%v", got, err)
+	}
+	if err := StartSyncSessionSecure(host, 0, tlsPort, fingerprint, "tls-token", "session-1", "Secure Phone"); err != nil {
+		t.Fatalf("StartSyncSessionSecure() failed: %v", err)
+	}
+	if err := StartSyncSessionSecure(host, 0, tlsPort, strings.Repeat("A", 64), "tls-token", "session-1", "Secure Phone"); err == nil {
+		t.Fatal("StartSyncSessionSecure() accepted a mismatched fingerprint")
+	}
+}
+
+func TestPairSecureUsesAdvertisedTLS(t *testing.T) {
+	var tlsPort int
+	var certFP string
+	var tlsHit atomic.Bool
+	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/pair" || r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		tlsHit.Store(true)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(PairResponse{
+			Success:         true,
+			Token:           "paired-over-tls",
+			ServerName:      "Secure Phone",
+			TLSPort:         tlsPort,
+			CertFingerprint: certFP,
+		})
+	}))
+	defer tlsServer.Close()
+
+	cert := tlsServer.Certificate()
+	sum := sha256.Sum256(cert.Raw)
+	certFP = strings.ToUpper(hex.EncodeToString(sum[:]))
+	_, tlsPort = serverAddress(t, tlsServer)
+
+	var httpPairHit atomic.Bool
+	infoServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/pair" {
+			httpPairHit.Store(true)
+			w.WriteHeader(http.StatusUpgradeRequired)
+			return
+		}
+		if r.URL.Path != "/api/info" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(ServerInfo{
+			Name:            "Secure Phone",
+			Version:         "1.6.0",
+			Port:            8484,
+			TLSPort:         tlsPort,
+			CertFingerprint: certFP,
+		})
+	}))
+	defer infoServer.Close()
+	httpHost, httpPort := serverAddress(t, infoServer)
+
+	token, name, gotTLSPort, gotFP, err := PairSecure(httpHost, httpPort, "123456", "Test PC")
+	if err != nil {
+		t.Fatalf("PairSecure() failed: %v", err)
+	}
+	if token != "paired-over-tls" || name != "Secure Phone" || gotTLSPort != tlsPort || gotFP != certFP {
+		t.Fatalf("PairSecure() = token=%q name=%q tlsPort=%d fp=%q", token, name, gotTLSPort, gotFP)
+	}
+	if !tlsHit.Load() || httpPairHit.Load() {
+		t.Fatalf("pair transport = tlsHit=%v httpPairHit=%v", tlsHit.Load(), httpPairHit.Load())
+	}
+}
+
 func TestNewSecureHTTPClientFingerprintPinning(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("ok"))
@@ -217,11 +341,10 @@ func TestNewSecureHTTPClientFingerprintPinning(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	resp, err = NewSecureHTTPClient("", time.Second).Get(server.URL)
-	if err != nil {
-		t.Fatalf("empty fingerprint request failed: %v", err)
+	if _, err := NewSecureHTTPClient("", time.Second).Get(server.URL); err == nil ||
+		!strings.Contains(err.Error(), "pinned certificate fingerprint is required") {
+		t.Fatalf("empty fingerprint error = %v", err)
 	}
-	resp.Body.Close()
 
 	if _, err := NewSecureHTTPClient(strings.Repeat("A", 64), time.Second).Get(server.URL); err == nil || !strings.Contains(err.Error(), "certificate fingerprint mismatch") {
 		t.Fatalf("mismatched fingerprint error = %v", err)

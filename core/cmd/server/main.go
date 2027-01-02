@@ -55,13 +55,19 @@ func main() {
 	pairingMgr := auth.NewPairingManager(store)
 	srv := server.NewServer(store, pairingMgr)
 	broadcaster := discovery.NewBroadcaster()
+	srv.SetTLSStateChangeHandler(func() {
+		cfg := store.GetConfig()
+		_ = broadcaster.StartSecure(cfg.ServerName, srv.Port(), srv.TLSPort(), srv.CertFingerprint())
+	})
 
 	if err := srv.Start(); err != nil {
 		log.Fatalf("Failed to start server: %v", err)
 	}
 
 	cfg := store.GetConfig()
-	_ = broadcaster.Start(cfg.ServerName, srv.Port())
+	if err := broadcaster.StartSecure(cfg.ServerName, srv.Port(), srv.TLSPort(), srv.CertFingerprint()); err != nil {
+		log.Printf("Failed to advertise Apsu via mDNS: %v", err)
+	}
 
 	fmt.Printf("Apsu core server running on port %d\n", srv.Port())
 

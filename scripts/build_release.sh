@@ -55,7 +55,7 @@ mkdir -p "${ROOT_DIR}/cli"
 echo "[2/4] Building optimized Android arm64-v8a native core & APK..."
 # Keep only arm64-v8a in jniLibs for release package
 rm -rf "${ROOT_DIR}/android/app/src/main/jniLibs/armeabi-v7a" "${ROOT_DIR}/android/app/src/main/jniLibs/x86_64"
-"${ROOT_DIR}/scripts/build_android_native.sh" arm64
+APSU_VERSION="${CLEAN_VERSION}" "${ROOT_DIR}/scripts/build_android_native.sh" arm64
 
 echo "Compiling Android application (version ${CLEAN_VERSION})..."
 if grep -q "RELEASE_STORE_FILE" "${ROOT_DIR}/android/local.properties" 2>/dev/null && \

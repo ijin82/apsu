@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -96,7 +97,8 @@ func TestServerPairingAndWebDAV(t *testing.T) {
 		DeviceName: "Linux-Test-PC",
 	}
 	pairBody, _ := json.Marshal(pairReq)
-	pairResp, err := http.Post(baseURL+"/api/pair", "application/json", bytes.NewReader(pairBody))
+	pairClient, tlsBaseURL := tlsTestClient(srv)
+	pairResp, err := pairClient.Post(tlsBaseURL+"/api/pair", "application/json", bytes.NewReader(pairBody))
 	if err != nil {
 		t.Fatalf("pair request failed: %v", err)
 	}
@@ -204,6 +206,7 @@ func TestServerSecurityHardening(t *testing.T) {
 
 	baseURL := "http://127.0.0.1:" + httpPortString(srv.Port())
 	client := &http.Client{}
+	pairClient, tlsBaseURL := tlsTestClient(srv)
 
 	// 1. /api/pin MUST be removed: unauthenticated calls fall to WebDAV 401 (not API JSON)
 	pinResp, err := client.Get(baseURL + "/api/pin")
@@ -394,7 +397,7 @@ func TestServerSecurityHardening(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		pReq := PairRequest{PIN: "000000", DeviceName: "Attacker"}
 		b, _ := json.Marshal(pReq)
-		r, _ := http.Post(baseURL+"/api/pair", "application/json", bytes.NewReader(b))
+		r, _ := pairClient.Post(tlsBaseURL+"/api/pair", "application/json", bytes.NewReader(b))
 		if r != nil {
 			r.Body.Close()
 		}
@@ -403,7 +406,7 @@ func TestServerSecurityHardening(t *testing.T) {
 	// 6th pair attempt from same IP must be rate limited with 429
 	pReq := PairRequest{PIN: "000000", DeviceName: "Attacker"}
 	b, _ := json.Marshal(pReq)
-	pResp, err := http.Post(baseURL+"/api/pair", "application/json", bytes.NewReader(b))
+	pResp, err := pairClient.Post(tlsBaseURL+"/api/pair", "application/json", bytes.NewReader(b))
 	if err != nil {
 		t.Fatalf("pair request failed: %v", err)
 	}
@@ -565,4 +568,13 @@ func httpPortString(port int) string {
 		buf[i] = byte('0' + (q % 10))
 	}
 	return string(buf)
+}
+
+func tlsTestClient(srv *Server) (*http.Client, string) {
+	client := &http.Client{
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+		},
+	}
+	return client, fmt.Sprintf("https://127.0.0.1:%d", srv.TLSPort())
 }

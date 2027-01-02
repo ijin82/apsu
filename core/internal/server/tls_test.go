@@ -77,13 +77,22 @@ func TestEnsureTLSCertificate(t *testing.T) {
 		t.Fatalf("EnsureTLSCertificate() regenerated a covered certificate: %q != %q", again, fingerprint)
 	}
 
-	// A newly requested IP is not covered, so the certificate must be regenerated.
-	regenerated, err := EnsureTLSCertificate(certPath, keyPath, []string{"phone.local"}, []string{"192.0.2.10", "192.0.2.11"})
+	// An IP change must not rotate the certificate: pinned clients would break.
+	sameAfterIPChange, err := EnsureTLSCertificate(certPath, keyPath, []string{"phone.local"}, []string{"192.0.2.10", "192.0.2.11"})
 	if err != nil {
-		t.Fatalf("EnsureTLSCertificate() with new IP failed: %v", err)
+		t.Fatalf("EnsureTLSCertificate() after IP change failed: %v", err)
+	}
+	if sameAfterIPChange != fingerprint {
+		t.Fatalf("EnsureTLSCertificate() rotated the certificate on IP change: %q != %q", sameAfterIPChange, fingerprint)
+	}
+
+	// A genuinely new stable DNS name requires a new certificate.
+	regenerated, err := EnsureTLSCertificate(certPath, keyPath, []string{"phone.local", "other.local"}, []string{"192.0.2.10"})
+	if err != nil {
+		t.Fatalf("EnsureTLSCertificate() with new hostname failed: %v", err)
 	}
 	if regenerated == fingerprint {
-		t.Fatal("EnsureTLSCertificate() did not regenerate for a new IP")
+		t.Fatal("EnsureTLSCertificate() did not regenerate for a new DNS name")
 	}
 }
 

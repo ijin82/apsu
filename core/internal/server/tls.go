@@ -45,26 +45,9 @@ func EnsureTLSCertificate(certPath, keyPath string, hostnames []string, ips []st
 			block, _ := pem.Decode(certData)
 			if block != nil && block.Type == "CERTIFICATE" {
 				if parsedCert, err := x509.ParseCertificate(block.Bytes); err == nil && time.Now().Before(parsedCert.NotAfter) {
-					// Verify that all requested ips are already in SAN
-					allCovered := true
-					for _, ipStr := range ips {
-						targetIP := net.ParseIP(ipStr)
-						if targetIP == nil {
-							continue
-						}
-						found := false
-						for _, certIP := range parsedCert.IPAddresses {
-							if certIP.Equal(targetIP) {
-								found = true
-								break
-							}
-						}
-						if !found {
-							allCovered = false
-							break
-						}
-					}
-					if allCovered {
+					// DNS names are the stable identity. IP changes must not rotate the
+					// certificate, because pinned clients would otherwise require re-pairing.
+					if certificateCoversDNSNames(parsedCert, requiredCertDNSNames(hostnames)) {
 						return FingerprintBytes(block.Bytes), nil
 					}
 				}
@@ -98,13 +81,7 @@ func EnsureTLSCertificate(certPath, keyPath string, hostnames []string, ips []st
 
 	// Add localhost IP and names
 	template.IPAddresses = append(template.IPAddresses, net.ParseIP("127.0.0.1"), net.IPv6loopback)
-	template.DNSNames = append(template.DNSNames, "localhost", "apsu.local")
-
-	for _, h := range hostnames {
-		if h != "" && h != "localhost" {
-			template.DNSNames = append(template.DNSNames, h)
-		}
-	}
+	template.DNSNames = append(template.DNSNames, requiredCertDNSNames(hostnames)...)
 	for _, ipStr := range ips {
 		if ip := net.ParseIP(ipStr); ip != nil {
 			template.IPAddresses = append(template.IPAddresses, ip)
@@ -143,4 +120,45 @@ func EnsureTLSCertificate(certPath, keyPath string, hostnames []string, ips []st
 	keyOut.Close()
 
 	return FingerprintBytes(derBytes), nil
+}
+
+func requiredCertDNSNames(hostnames []string) []string {
+	wanted := []string{"localhost", "apsu.local"}
+	for _, hostname := range hostnames {
+		name := strings.TrimSpace(hostname)
+		if name == "" {
+			continue
+		}
+		wanted = append(wanted, name)
+		if !strings.HasSuffix(strings.ToLower(name), ".local") {
+			wanted = append(wanted, name+".local")
+		}
+	}
+	seen := make(map[string]bool, len(wanted))
+	result := make([]string, 0, len(wanted))
+	for _, name := range wanted {
+		key := strings.ToLower(name)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		result = append(result, name)
+	}
+	return result
+}
+
+func certificateCoversDNSNames(cert *x509.Certificate, required []string) bool {
+	for _, name := range required {
+		found := false
+		for _, certName := range cert.DNSNames {
+			if strings.EqualFold(certName, name) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }

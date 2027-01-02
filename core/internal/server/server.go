@@ -13,6 +13,7 @@ import (
 
 	"apsu/core/internal/auth"
 	"apsu/core/internal/storage"
+	"apsu/core/internal/version"
 	"golang.org/x/net/webdav"
 )
 
@@ -340,6 +341,16 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if r.TLS == nil && s.TLSPort() > 0 {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Upgrade", "TLS/1.2")
+		w.WriteHeader(http.StatusUpgradeRequired)
+		_ = json.NewEncoder(w).Encode(PairResponse{
+			Success: false,
+			Error:   "pairing requires TLS",
+		})
+		return
+	}
 
 	ip := getClientIP(r)
 	if s.isPairRateLimited(ip) {
@@ -610,7 +621,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewEncoder(w).Encode(InfoResponse{
 		Name:            cfg.ServerName,
-		Version:         "1.0",
+		Version:         version.Version,
 		Port:            s.Port(),
 		TLSPort:         s.TLSPort(),
 		CertFingerprint: s.CertFingerprint(),

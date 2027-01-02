@@ -99,10 +99,9 @@ func TestServerPairEndpointValidation(t *testing.T) {
 	}
 	defer srv.Stop()
 
-	baseURL := "http://127.0.0.1:" + httpPortString(srv.Port())
-	client := &http.Client{}
+	pairClient, tlsBaseURL := tlsTestClient(srv)
 
-	methodResp, err := client.Get(baseURL + "/api/pair")
+	methodResp, err := pairClient.Get(tlsBaseURL + "/api/pair")
 	if err != nil {
 		t.Fatalf("GET /api/pair failed: %v", err)
 	}
@@ -111,7 +110,7 @@ func TestServerPairEndpointValidation(t *testing.T) {
 		t.Fatalf("GET /api/pair status = %d, want 405", methodResp.StatusCode)
 	}
 
-	invalidResp, err := http.Post(baseURL+"/api/pair", "application/json", bytes.NewReader([]byte("{")))
+	invalidResp, err := pairClient.Post(tlsBaseURL+"/api/pair", "application/json", bytes.NewReader([]byte("{")))
 	if err != nil {
 		t.Fatalf("invalid JSON pair request failed: %v", err)
 	}
@@ -133,7 +132,7 @@ func TestServerPairEndpointValidation(t *testing.T) {
 		wrongPIN = "111111"
 	}
 	body, _ := json.Marshal(PairRequest{PIN: wrongPIN, DeviceName: "Attacker"})
-	wrongResp, err := http.Post(baseURL+"/api/pair", "application/json", bytes.NewReader(body))
+	wrongResp, err := pairClient.Post(tlsBaseURL+"/api/pair", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatalf("wrong PIN pair request failed: %v", err)
 	}
@@ -147,6 +146,45 @@ func TestServerPairEndpointValidation(t *testing.T) {
 	}
 	if wrongPair.Success || wrongPair.Token != "" || !strings.Contains(wrongPair.Error, "invalid PIN") {
 		t.Fatalf("wrong PIN pair response = %+v", wrongPair)
+	}
+}
+
+func TestPairRejectsPlaintextWhenTLSExists(t *testing.T) {
+	_, pairingMgr, srv, _, _ := setupTestEnv(t)
+	if err := srv.Start(); err != nil {
+		t.Fatalf("failed to start server: %v", err)
+	}
+	defer srv.Stop()
+
+	baseURL := "http://127.0.0.1:" + httpPortString(srv.Port())
+	pin, _ := pairingMgr.GeneratePIN()
+	body, _ := json.Marshal(PairRequest{PIN: pin, DeviceName: "Plaintext-PC"})
+	resp, err := http.Post(baseURL+"/api/pair", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("plaintext pair request failed: %v", err)
+	}
+	var rejected PairResponse
+	if err := json.NewDecoder(resp.Body).Decode(&rejected); err != nil {
+		t.Fatalf("failed to decode plaintext pair response: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUpgradeRequired || rejected.Success ||
+		!strings.Contains(rejected.Error, "TLS") {
+		t.Fatalf("plaintext pair response = status=%d payload=%+v", resp.StatusCode, rejected)
+	}
+
+	pairClient, tlsBaseURL := tlsTestClient(srv)
+	tlsResp, err := pairClient.Post(tlsBaseURL+"/api/pair", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("TLS pair request failed: %v", err)
+	}
+	var paired PairResponse
+	if err := json.NewDecoder(tlsResp.Body).Decode(&paired); err != nil {
+		t.Fatalf("failed to decode TLS pair response: %v", err)
+	}
+	tlsResp.Body.Close()
+	if tlsResp.StatusCode != http.StatusOK || !paired.Success || paired.Token == "" {
+		t.Fatalf("TLS pair response = status=%d payload=%+v", tlsResp.StatusCode, paired)
 	}
 }
 
@@ -179,7 +217,7 @@ func TestServerInfoAndFoldersMetadata(t *testing.T) {
 	if infoResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /api/info status = %d, want 200", infoResp.StatusCode)
 	}
-	if info.Name != "Test Phone" || info.Version != "1.0" || info.Port != srv.Port() {
+	if info.Name != "Test Phone" || info.Version != "1.6.0" || info.Port != srv.Port() {
 		t.Fatalf("unexpected info response: %+v", info)
 	}
 	if info.TLSPort <= 0 || info.CertFingerprint == "" {

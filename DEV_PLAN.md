@@ -50,12 +50,12 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–6, 8–19:
+Updated after Iterations 1–6, 8–20:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
-| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 86.3%; auth 94.4%, server 86.1%, storage 93.1%, discovery 95.8%, cmd/server 33.3% |
-| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 70.5%; client 80.4%, dbus 42.0%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 84.9%, cmd/apsu 29.0% |
+| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 85.9%; auth 94.4%, server 86.0%, storage 93.1%, discovery 95.8%, cmd/server 29.7% |
+| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 71.4%; client 86.3%, dbus 41.4%, discovery 63.9%, keyring 79.8%, mount 91.9%, sync 84.9%, cmd/apsu 28.7% |
 | `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest` (23 JVM tests) | JaCoCo line coverage 13.6% overall (UI/Service untested); floor 10% |
 | `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests with coverage | `helpers.test.mjs` (13 Node tests) | lines 98.20%, branches 88.39%, functions 97.44% |
 | `scripts/` | Bash; shellcheck; Bats | 6 Bats tests + shellcheck | n/a |
@@ -174,7 +174,7 @@ Coordination notes:
 - [x] **Iteration 17** — Silence repeated foreground-service notification sounds (BUG-5, manual verification pending).
 - [x] **Iteration 18** — Selective component build/install script (manual verification pending).
 - [x] **Iteration 19** — Trust and server-truth foundation (manual verification pending).
-- [ ] **Iteration 20** — End-to-end TLS transport (blocked by D1).
+- [x] **Iteration 20** — End-to-end TLS transport (manual verification pending).
 - [ ] **Iteration 21** — Session and local-path safety.
 - [ ] **Iteration 22** — Core durability, consistency, and cleanup.
 - [ ] **Iteration 23** — CLI/daemon correctness.
@@ -910,7 +910,7 @@ Corrections applied while consolidating:
   `setOnlyAlertOnce`); de-duplicating unchanged notification updates remains open.
 - `HYG-7` is a duplicate of `SEC-8` and is not scheduled separately.
 
-Current review status: **77 records** — 69 open, 5 implemented (manual verification
+Current review status: **77 records** — 64 open, 10 implemented (manual verification
 pending), 1 partially addressed (`AND-4`), 1 resolved (`HYG-3`), and 1 duplicate
 (`HYG-7`).
 
@@ -921,7 +921,7 @@ listed items; ask the user before implementing those items.
 
 | ID | Decision | Blocks | Status |
 |---|---|---|---|
-| D1 | Should TLS become the default transport for all authenticated traffic, with the pairing response as the trust anchor? This may require re-pairing existing devices. | Iteration 20 (`SEC-1`, `SEC-2`) | Open |
+| D1 | Should TLS become the default transport for all authenticated traffic, with the pairing response as the trust anchor? This may require re-pairing existing devices. | Iteration 20 (`SEC-1`, `SEC-2`) | Resolved in Iteration 20 |
 | D2 | Should the GNOME extension be localized (EN + RU) like the Android app? | `GNOME-7` (Iteration 26) | Open |
 | D3 | Should `targetSdk` be bumped to 35 with the Android 14/15 foreground-service type review? | `AND-11` (Iteration 24) | Open |
 | D4 | Should the stale tracked debug metadata and root extension zip be deleted, or regenerated? | `HYG-1`, `HYG-2` (Iteration 27) | Open |
@@ -977,27 +977,34 @@ the `/tmp` root is rejected, but temp subdirectories remain valid sync sources.
 
 ---
 
-## Iteration 20 — End-to-End TLS Transport (Planned; blocked by D1)
+## Iteration 20 — End-to-End TLS Transport (Implemented; manual verification pending)
 
 **Goal:** make pairing, authentication, mounting, and sync metadata use the pinned
 TLS identity where the device advertises it, without silently downgrading.
 
-- [ ] `SEC-1` — use persisted `tls_port` and `cert_fingerprint` for authenticated
+- [x] `SEC-1` — use persisted `tls_port` and `cert_fingerprint` for authenticated
   calls; reject empty/mismatched fingerprints instead of accepting any certificate;
   surface a re-pair hint on identity change.
-- [ ] `SEC-2` — stop sending PINs, bearer tokens, heartbeats, and sync metadata in
+- [x] `SEC-2` — stop sending PINs, bearer tokens, heartbeats, and sync metadata in
   plaintext when TLS is available; enforce the chosen pairing/transfer policy and
   document the compatibility path for older servers.
-- [ ] `CORE-9` — keep certificate coverage stable across IP changes by including
+- [x] `CORE-9` — keep certificate coverage stable across IP changes by including
   the mDNS/DNS name and rotating only when coverage is genuinely lost.
-- [ ] `CORE-13` — make the desktop daemon advertise the same TLS TXT records as the
+- [x] `CORE-13` — make the desktop daemon advertise the same TLS TXT records as the
   Android server.
-- [ ] `CORE-14` — inject the version into `/api/info` instead of reporting a
+- [x] `CORE-14` — inject the version into `/api/info` instead of reporting a
   hardcoded `1.0`; use it for transport/API compatibility checks.
 
 **Verification:** pinned and mismatched TLS `httptest` servers, scheme/header
 assertions, mDNS TXT tests, version-injection tests; `MANUAL_TESTS.md` → Review
 Iteration 20.
+
+**Notes:** Pairing requires TLS whenever the server advertises it; plain HTTP
+pairing receives 426 and does not consume the PIN. Existing paired devices without
+stored TLS metadata stay on the legacy HTTP path until re-pairing. GVfs mounting
+remains on `dav://` because the daemon cannot pin a self-signed certificate through
+GVfs; this limitation is documented in `README.md`. Certificate reuse now checks
+stable DNS names only, so an IP change does not rotate the pinned certificate.
 
 ---
 

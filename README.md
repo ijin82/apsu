@@ -49,6 +49,23 @@ The project is structured as a monorepo containing:
    - In-extension PIN pairing modal dialog.
    - One-click drive mounting and opening in Nautilus.
 
+## Transport Security
+
+- Pairing, heartbeats, sync-session metadata, and sync file operations use the
+  phone's TLS endpoint when it advertises one. The certificate fingerprint returned
+  at pairing is persisted per device and pinned for subsequent authenticated calls;
+  a changed fingerprint is rejected with a re-pair hint.
+- Devices paired with older builds that did not store TLS metadata continue on the
+  legacy plaintext path until they are paired again.
+- `/api/info` and mDNS discovery remain unauthenticated HTTP so that a new client
+  can discover the TLS endpoint and pairing can begin. The PIN itself is sent only
+  to the advertised TLS endpoint when TLS is available; a server that offers TLS
+  refuses to issue a token over plain HTTP.
+- **Known limitation:** GVfs mounting still uses `dav://` because GVfs does not
+  provide a way to pin Apsu's self-signed certificate from the daemon. Sync and API
+  traffic use the pinned TLS channel; a future mount implementation must add an
+  explicit GVfs certificate-trust flow before switching the mount URI to `davs://`.
+
 ## Building from Source
 
 ### Prerequisites

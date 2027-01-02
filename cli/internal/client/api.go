@@ -28,7 +28,7 @@ func NewSecureHTTPClient(certFingerprint string, timeout time.Duration) *http.Cl
 					return fmt.Errorf("no certificate presented by server")
 				}
 				if certFingerprint == "" {
-					return nil // Pinning not set
+					return fmt.Errorf("pinned certificate fingerprint is required")
 				}
 				sum := sha256.Sum256(rawCerts[0])
 				fp := strings.ToUpper(hex.EncodeToString(sum[:]))
@@ -91,8 +91,18 @@ func PairSecure(ip string, port int, pin string, deviceName string) (string, str
 		return "", "", 0, "", err
 	}
 
-	url := fmt.Sprintf("http://%s:%d/api/pair", ip, port)
-	httpClient := &http.Client{Timeout: 5 * time.Second}
+	tlsPort := 0
+	certFP := ""
+	if info, infoErr := FetchServerInfo(ip, port); infoErr == nil && info != nil {
+		tlsPort = info.TLSPort
+		certFP = info.CertFingerprint
+	}
+	if tlsPort > 0 && certFP == "" {
+		return "", "", 0, "", fmt.Errorf("server advertises TLS without a certificate fingerprint")
+	}
+
+	httpClient, baseURL := getHTTPClientAndBaseURL(ip, port, tlsPort, certFP, 5*time.Second)
+	url := fmt.Sprintf("%s/api/pair", baseURL)
 
 	resp, err := httpClient.Post(url, "application/json", bytes.NewReader(reqBody))
 	if err != nil {
@@ -109,7 +119,13 @@ func PairSecure(ip string, port int, pin string, deviceName string) (string, str
 		return "", "", 0, "", fmt.Errorf("Pairing failed: %s", pairResp.Error)
 	}
 
-	return pairResp.Token, pairResp.ServerName, pairResp.TLSPort, pairResp.CertFingerprint, nil
+	if pairResp.TLSPort > 0 {
+		tlsPort = pairResp.TLSPort
+	}
+	if pairResp.CertFingerprint != "" {
+		certFP = pairResp.CertFingerprint
+	}
+	return pairResp.Token, pairResp.ServerName, tlsPort, certFP, nil
 }
 
 // Ping checks if the server is accessible
@@ -152,10 +168,16 @@ type ServerInfo struct {
 	Folders         []RemoteFolder `json:"folders"`
 }
 
-// FetchServerInfo queries /api/info to retrieve device name and shared folders list
+// FetchServerInfo queries /api/info over HTTP for discovery and legacy servers.
 func FetchServerInfo(ip string, port int) (*ServerInfo, error) {
-	httpClient := &http.Client{Timeout: 3000 * time.Millisecond}
-	apiURL := fmt.Sprintf("http://%s:%d/api/info", ip, port)
+	return FetchServerInfoSecure(ip, port, 0, "")
+}
+
+// FetchServerInfoSecure queries /api/info, using the pinned TLS endpoint when
+// tlsPort is set. An empty fingerprint with a TLS port is rejected by the client.
+func FetchServerInfoSecure(ip string, port, tlsPort int, certFP string) (*ServerInfo, error) {
+	httpClient, baseURL := getHTTPClientAndBaseURL(ip, port, tlsPort, certFP, 3000*time.Millisecond)
+	apiURL := fmt.Sprintf("%s/api/info", baseURL)
 	resp, err := httpClient.Get(apiURL)
 	if err != nil {
 		return nil, err
@@ -173,9 +195,18 @@ func FetchServerInfo(ip string, port int) (*ServerInfo, error) {
 	return &info, nil
 }
 
-// FetchServerName queries /api/info to retrieve the actual device name set in phone settings
+// FetchServerName queries /api/info over HTTP to retrieve the actual device name.
 func FetchServerName(ip string, port int) string {
 	info, err := FetchServerInfo(ip, port)
+	if err == nil && info.Name != "" {
+		return info.Name
+	}
+	return ""
+}
+
+// FetchServerNameSecure retrieves the device name over the pinned TLS endpoint.
+func FetchServerNameSecure(ip string, port, tlsPort int, certFP string) string {
+	info, err := FetchServerInfoSecure(ip, port, tlsPort, certFP)
 	if err == nil && info.Name != "" {
 		return info.Name
 	}
@@ -259,20 +290,26 @@ type HeartbeatResponse struct {
 // SendHeartbeat notifies the phone that this desktop client is still active.
 // It returns the server-reported time of the latest client activity.
 func SendHeartbeat(ip string, port int, token string) (time.Time, error) {
+	return SendHeartbeatSecure(ip, port, 0, "", token)
+}
+
+// SendHeartbeatSecure sends the authenticated heartbeat over pinned TLS when
+// tlsPort is configured.
+func SendHeartbeatSecure(ip string, port, tlsPort int, certFP, token string) (time.Time, error) {
 	if ip == "" || token == "" {
 		return time.Time{}, fmt.Errorf("heartbeat requires an IP address and token")
 	}
 	if port <= 0 {
 		port = 8484
 	}
-	heartbeatURL := fmt.Sprintf("http://%s:%d/api/heartbeat", ip, port)
+	httpClient, baseURL := getHTTPClientAndBaseURL(ip, port, tlsPort, certFP, 3000*time.Millisecond)
+	heartbeatURL := fmt.Sprintf("%s/api/heartbeat", baseURL)
 	req, err := http.NewRequest(http.MethodPost, heartbeatURL, nil)
 	if err != nil {
 		return time.Time{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 
-	httpClient := &http.Client{Timeout: 3000 * time.Millisecond}
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return time.Time{}, err
@@ -322,6 +359,10 @@ type SyncEvent struct {
 }
 
 func postSyncSession(ip string, port int, token, endpoint string, payload interface{}) error {
+	return postSyncSessionSecure(ip, port, 0, "", token, endpoint, payload)
+}
+
+func postSyncSessionSecure(ip string, port, tlsPort int, certFP, token, endpoint string, payload interface{}) error {
 	if ip == "" || token == "" {
 		return fmt.Errorf("sync session request requires an IP address and token")
 	}
@@ -332,7 +373,8 @@ func postSyncSession(ip string, port int, token, endpoint string, payload interf
 	if err != nil {
 		return err
 	}
-	url := fmt.Sprintf("http://%s:%d%s", ip, port, endpoint)
+	httpClient, baseURL := getHTTPClientAndBaseURL(ip, port, tlsPort, certFP, 5000*time.Millisecond)
+	url := fmt.Sprintf("%s%s", baseURL, endpoint)
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(data))
 	if err != nil {
 		return err
@@ -340,7 +382,6 @@ func postSyncSession(ip string, port int, token, endpoint string, payload interf
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 
-	httpClient := &http.Client{Timeout: 5000 * time.Millisecond}
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return err
@@ -359,12 +400,27 @@ func StartSyncSession(ip string, port int, token, sessionID, deviceName string) 
 	})
 }
 
+func StartSyncSessionSecure(ip string, port, tlsPort int, certFP, token, sessionID, deviceName string) error {
+	return postSyncSessionSecure(ip, port, tlsPort, certFP, token, "/api/sync/session/start", map[string]string{
+		"session_id":  sessionID,
+		"device_name": deviceName,
+	})
+}
+
 func UpdateSyncSession(ip string, port int, token string, update SyncSessionUpdate) error {
 	return postSyncSession(ip, port, token, "/api/sync/session/update", update)
 }
 
+func UpdateSyncSessionSecure(ip string, port, tlsPort int, certFP, token string, update SyncSessionUpdate) error {
+	return postSyncSessionSecure(ip, port, tlsPort, certFP, token, "/api/sync/session/update", update)
+}
+
 func FinishSyncSession(ip string, port int, token string, update SyncSessionUpdate) error {
 	return postSyncSession(ip, port, token, "/api/sync/session/finish", update)
+}
+
+func FinishSyncSessionSecure(ip string, port, tlsPort int, certFP, token string, update SyncSessionUpdate) error {
+	return postSyncSessionSecure(ip, port, tlsPort, certFP, token, "/api/sync/session/finish", update)
 }
 
 type RemoteFileInfo struct {

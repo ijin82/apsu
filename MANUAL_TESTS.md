@@ -385,17 +385,20 @@ upgrade behavior.
   server-state race warnings should appear.
 
 ### Review Iteration 20 — End-to-End TLS Transport
-- [ ] Pair a fresh TLS-capable phone, mount it, and run a sync. Confirm the
-  authenticated traffic is over the pinned TLS endpoint and that PINs, bearer
-  tokens, and sync metadata do not appear in cleartext captures.
-- [ ] Verify the mount uses `davs://` when TLS is pinned, or confirm the documented
-  compatibility limitation if the platform cannot trust the self-signed
-  certificate.
+- [ ] Pair a fresh TLS-capable phone and run a sync. Confirm pairing, heartbeats,
+  sync-session metadata, and sync file transfers use the pinned TLS endpoint and
+  that PINs, tokens, and sync-session metadata do not appear in cleartext captures.
+  Mounting remains on the documented `dav://` path; confirm the README limitation
+  is still accurate.
+- [ ] Send a valid PIN with a plain HTTP `POST /api/pair`. The server must return
+  HTTP 426 without issuing a token; pairing over TLS must then succeed.
+- [ ] Confirm a changed TLS fingerprint is rejected (no automatic trust); after
+  re-pairing, mount and sync work again.
 - [ ] Start an older server without TLS. The desktop must show an explicit
   compatibility warning rather than silently downgrading secure traffic.
-- [ ] Restart the phone server so it generates a new certificate. The desktop must
-  report an identity change/re-pair requirement instead of trusting the new
-  certificate automatically; after re-pairing, mount and sync work.
+- [ ] Restart the phone server on a different LAN IP and confirm the certificate
+  fingerprint remains stable; an existing paired desktop must keep syncing without
+  re-pairing.
 - [ ] Verify the desktop daemon advertises the same TLS TXT keys as the Android
   server, and `/api/info` reports the injected application/protocol version rather
   than a hardcoded version.

@@ -148,7 +148,11 @@ func (d *DaemonService) Pair(pin string, ip string, port int) (bool, string, str
 	}
 
 	d.emitStatusChanged()
-	return true, serverName, "", nil
+	warning := ""
+	if tlsPort == 0 || certFP == "" {
+		warning = "This server does not advertise TLS; pairing was performed over plaintext."
+	}
+	return true, serverName, warning, nil
 }
 
 func (d *DaemonService) Mount() (bool, string, *godbus.Error) {
@@ -192,6 +196,8 @@ func (d *DaemonService) MountDevice(name string, ip string, port int) (bool, str
 	if targetPort <= 0 {
 		targetPort = 8484
 	}
+	stored, _ := keyring.LookupDevice(targetName, targetIP)
+	tlsPort, certFP := stored.TLSPort, stored.CertFingerprint
 
 	// Try device-specific token first, fallback to default
 	deviceKey := keyring.NormalizeServerKey(targetName)
@@ -203,7 +209,7 @@ func (d *DaemonService) MountDevice(name string, ip string, port int) (bool, str
 		return false, "Device not paired yet. Please pair first.", nil
 	}
 
-	if !client.VerifyToken(targetIP, targetPort, token) {
+	if !client.VerifyTokenSecure(targetIP, targetPort, tlsPort, certFP, token) {
 		if client.Ping(targetIP, targetPort) {
 			if dev, ok := d.devices[targetIP]; ok {
 				dev.IsPaired = false
@@ -216,7 +222,7 @@ func (d *DaemonService) MountDevice(name string, ip string, port int) (bool, str
 	}
 
 	if err := d.mounter.Mount(targetIP, targetPort, token); err != nil {
-		if client.Ping(targetIP, targetPort) && !client.VerifyToken(targetIP, targetPort, token) {
+		if client.Ping(targetIP, targetPort) && !client.VerifyTokenSecure(targetIP, targetPort, tlsPort, certFP, token) {
 			if dev, ok := d.devices[targetIP]; ok {
 				dev.IsPaired = false
 				d.devices[targetIP] = dev
@@ -375,7 +381,8 @@ func (d *DaemonService) GetSyncFolders(deviceName, ip string, port int) (string,
 		targetPort = 8484
 	}
 
-	info, err := client.FetchServerInfo(targetIP, targetPort)
+	stored, _ := keyring.LookupDevice(targetName, targetIP)
+	info, err := client.FetchServerInfoSecure(targetIP, targetPort, stored.TLSPort, stored.CertFingerprint)
 	if err != nil || info == nil {
 		return "[]", nil
 	}
@@ -603,8 +610,9 @@ func (d *DaemonService) checkStatus() {
 	// Add discovered devices
 	for _, disc := range discovered {
 		isMounted, _ := d.mounter.IsMounted(disc.IP, disc.Port)
+		discoveredTLS, _ := keyring.LookupDevice(disc.Name, disc.IP)
 		name := disc.Name
-		if actualName := client.FetchServerName(disc.IP, disc.Port); actualName != "" {
+		if actualName := client.FetchServerNameSecure(disc.IP, disc.Port, discoveredTLS.TLSPort, discoveredTLS.CertFingerprint); actualName != "" {
 			name = actualName
 		}
 
@@ -632,13 +640,18 @@ func (d *DaemonService) checkStatus() {
 				}
 			}
 		}
+		tlsPort, certFP := 0, ""
+		if stored, ok := keyring.LookupDevice(name, disc.IP); ok {
+			tlsPort = stored.TLSPort
+			certFP = stored.CertFingerprint
+		}
 
 		isPaired := false
 		if token != "" {
-			isPaired = true
-			if d.verifyAndTouch(disc.IP, disc.Port, token) {
+			if d.verifyAndTouch(disc.IP, disc.Port, tlsPort, certFP, token) {
+				isPaired = true
 				// Requirement 2: Token matched! Sync device name in config if changed
-				_ = keyring.UpdatePairedDevice(name, disc.IP, disc.Port, token)
+				_ = keyring.UpdatePairedDeviceSecure(name, disc.IP, disc.Port, tlsPort, certFP, token)
 			}
 		}
 		if isMounted {
@@ -648,7 +661,7 @@ func (d *DaemonService) checkStatus() {
 		var hasSyncFolders bool
 		var syncFolderNames []string
 		if isPaired {
-			if info, err := client.FetchServerInfo(disc.IP, disc.Port); err == nil && info != nil {
+			if info, err := client.FetchServerInfoSecure(disc.IP, disc.Port, tlsPort, certFP); err == nil && info != nil {
 				for _, f := range info.Folders {
 					if f.IsSync {
 						hasSyncFolders = true
@@ -685,7 +698,7 @@ func (d *DaemonService) checkStatus() {
 			isMounted, _ := d.mounter.IsMounted(p.IP, p.Port)
 			name := p.Name
 			if online {
-				if actualName := client.FetchServerName(p.IP, p.Port); actualName != "" {
+				if actualName := client.FetchServerNameSecure(p.IP, p.Port, p.TLSPort, p.CertFingerprint); actualName != "" {
 					name = actualName
 				}
 			}
@@ -696,11 +709,16 @@ func (d *DaemonService) checkStatus() {
 				token, _ = keyring.GetToken(deviceKey)
 			}
 
+			tlsPort := p.TLSPort
+			certFP := p.CertFingerprint
+
 			isPaired := token != ""
 			if online && token != "" {
-				if d.verifyAndTouch(p.IP, p.Port, token) {
+				if d.verifyAndTouch(p.IP, p.Port, tlsPort, certFP, token) {
 					// Requirement 2: Token matched! Sync device name in config if changed
-					_ = keyring.UpdatePairedDevice(name, p.IP, p.Port, token)
+					_ = keyring.UpdatePairedDeviceSecure(name, p.IP, p.Port, tlsPort, certFP, token)
+				} else {
+					isPaired = false
 				}
 			}
 			if isMounted {
@@ -710,7 +728,7 @@ func (d *DaemonService) checkStatus() {
 			var hasSyncFolders bool
 			var syncFolderNames []string
 			if isPaired && online {
-				if info, err := client.FetchServerInfo(p.IP, p.Port); err == nil && info != nil {
+				if info, err := client.FetchServerInfoSecure(p.IP, p.Port, tlsPort, certFP); err == nil && info != nil {
 					for _, f := range info.Folders {
 						if f.IsSync {
 							hasSyncFolders = true
@@ -863,12 +881,12 @@ func (d *DaemonService) markLastSeen(ip string) {
 	d.lastSeen[ip] = time.Now()
 }
 
-func (d *DaemonService) verifyAndTouch(ip string, port int, token string) bool {
-	if _, err := client.SendHeartbeat(ip, port, token); err == nil {
+func (d *DaemonService) verifyAndTouch(ip string, port, tlsPort int, certFP, token string) bool {
+	if _, err := client.SendHeartbeatSecure(ip, port, tlsPort, certFP, token); err == nil {
 		d.markLastSeen(ip)
 		return true
 	}
-	if client.VerifyToken(ip, port, token) {
+	if client.VerifyTokenSecure(ip, port, tlsPort, certFP, token) {
 		d.markLastSeen(ip)
 		return true
 	}

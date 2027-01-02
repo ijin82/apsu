@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	oskeyring "github.com/zalando/go-keyring"
@@ -139,6 +140,34 @@ func NormalizeServerKey(name string) string {
 		}
 	}
 	return "dev_" + string(clean)
+}
+
+// LookupDevice resolves a paired device by exact name, case-insensitive name,
+// or IP address. It returns the stored TLS endpoint information along with the
+// device record.
+func LookupDevice(name, ip string) (DeviceInfo, bool) {
+	cfg, err := LoadConfig()
+	if err != nil {
+		return DeviceInfo{}, false
+	}
+	if name != "" {
+		if dev, ok := cfg.PairedDevices[name]; ok {
+			return dev, true
+		}
+		for n, dev := range cfg.PairedDevices {
+			if strings.EqualFold(n, name) {
+				return dev, true
+			}
+		}
+	}
+	if ip != "" {
+		for _, dev := range cfg.PairedDevices {
+			if dev.IP == ip {
+				return dev, true
+			}
+		}
+	}
+	return DeviceInfo{}, false
 }
 
 func SaveToken(serverID, token string) error {

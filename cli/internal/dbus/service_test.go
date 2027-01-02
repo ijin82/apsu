@@ -423,7 +423,7 @@ func TestDaemonVerifyAndTouchHeartbeat(t *testing.T) {
 	ip, port := testServerAddress(t, server)
 
 	d := newTestDaemon(t, &fakeMounter{})
-	if !d.verifyAndTouch(ip, port, "token") {
+	if !d.verifyAndTouch(ip, port, 0, "", "token") {
 		t.Fatal("verifyAndTouch() failed on a valid heartbeat")
 	}
 	if _, ok := d.lastSeen[ip]; !ok {

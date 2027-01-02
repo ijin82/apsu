@@ -209,6 +209,9 @@ class ApsuPairDialog extends ModalDialog.ModalDialog {
             if (success) {
                 this.close();
                 Main.notify('apsu', `Successfully paired with ${serverName}!`);
+                if (errorMsg) {
+                    Main.notify('apsu Warning', errorMsg);
+                }
             } else {
                 this._pairButton.reactive = true;
                 this._pairButton.label = 'Pair';

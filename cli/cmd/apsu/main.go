@@ -117,6 +117,9 @@ var pairCmd = &cobra.Command{
 		if err := keyring.UpdatePairedDeviceSecure(serverName, targetIP, targetPort, tlsPort, certFP, token); err != nil {
 			return failCommand("❌ Failed to save pairing: %v\n", err)
 		}
+		if tlsPort == 0 || certFP == "" {
+			fmt.Println("⚠️ This server does not advertise TLS; pairing data was sent over plaintext.")
+		}
 
 		fmt.Printf("🎉 Successfully paired with '%s'!\n", serverName)
 		fmt.Println("Token saved in configuration.")
@@ -200,13 +203,14 @@ var mountCmd = &cobra.Command{
 			return failCommand("❌ Device not paired yet. Please run 'apsu pair' first.\n")
 		}
 
-		if !client.VerifyToken(targetIP, targetPort, token) {
+		stored, _ := keyring.LookupDevice(targetName, targetIP)
+		if !client.VerifyTokenSecure(targetIP, targetPort, stored.TLSPort, stored.CertFingerprint, token) {
 			fmt.Println("❌ Device rejected the saved token (pairing mismatch or app reinstalled on phone).")
 			fmt.Println("👉 Please run 'apsu pair' to pair with the phone again.")
 			return errCommandFailed
 		}
 
-		_ = keyring.UpdatePairedDevice(targetName, targetIP, targetPort, token)
+		_ = keyring.UpdatePairedDeviceSecure(targetName, targetIP, targetPort, stored.TLSPort, stored.CertFingerprint, token)
 
 		m := mount.GetMounter()
 		isMounted, _ := m.IsMounted(targetIP, targetPort)
@@ -306,7 +310,7 @@ var statusCmd = &cobra.Command{
 			if dev.IP != "" {
 				isReachable = client.Ping(dev.IP, dev.Port)
 				if isReachable {
-					if actualName := client.FetchServerName(dev.IP, dev.Port); actualName != "" && actualName != name {
+					if actualName := client.FetchServerNameSecure(dev.IP, dev.Port, dev.TLSPort, dev.CertFingerprint); actualName != "" && actualName != name {
 						name = actualName
 					}
 				}
@@ -319,9 +323,9 @@ var statusCmd = &cobra.Command{
 
 			fmt.Printf("\n📱 Device: %s (%s:%d)\n", name, dev.IP, dev.Port)
 			if token != "" && isReachable {
-				if client.VerifyToken(dev.IP, dev.Port, token) {
+				if client.VerifyTokenSecure(dev.IP, dev.Port, dev.TLSPort, dev.CertFingerprint, token) {
 					fmt.Println("   Pairing:  ✅ Paired")
-					_ = keyring.UpdatePairedDevice(name, dev.IP, dev.Port, token)
+					_ = keyring.UpdatePairedDeviceSecure(name, dev.IP, dev.Port, dev.TLSPort, dev.CertFingerprint, token)
 				} else {
 					fmt.Println("   Pairing:  ⚠️ Invalid/Expired Token (re-pair required: 'apsu pair')")
 				}
@@ -491,7 +495,8 @@ var syncCmd = &cobra.Command{
 			return failCommand("❌ Device '%s' not paired yet. Please run 'apsu pair' first.\n", targetName)
 		}
 
-		if !client.VerifyToken(targetIP, targetPort, token) {
+		stored, _ := keyring.LookupDevice(targetName, targetIP)
+		if !client.VerifyTokenSecure(targetIP, targetPort, stored.TLSPort, stored.CertFingerprint, token) {
 			return failCommand("❌ Device rejected saved token. Please run 'apsu pair' again.\n")
 		}
 

@@ -48,6 +48,8 @@ type SyncProgressFunc func(item string, stats SyncStats, force bool)
 type syncProgressReporter struct {
 	ip         string
 	port       int
+	tlsPort    int
+	certFP     string
 	token      string
 	sessionID  string
 	lastSent   time.Time
@@ -77,7 +79,7 @@ func (p *syncProgressReporter) update(folder, item string, total SyncStats, forc
 			update.Events = events[p.sentEvents:]
 		}
 	}
-	if err := client.UpdateSyncSession(p.ip, p.port, p.token, update); err == nil {
+	if err := client.UpdateSyncSessionSecure(p.ip, p.port, p.tlsPort, p.certFP, p.token, update); err == nil {
 		p.lastSent = time.Now()
 		if p.logger != nil {
 			p.sentEvents = len(p.logger.Events())
@@ -105,7 +107,7 @@ func (p *syncProgressReporter) finish(status, summary, errMsg string, total Sync
 			update.Events = events[p.sentEvents:]
 		}
 	}
-	_ = client.FinishSyncSession(p.ip, p.port, p.token, update)
+	_ = client.FinishSyncSessionSecure(p.ip, p.port, p.tlsPort, p.certFP, p.token, update)
 }
 
 // ProtectedSyncPathPolicy is the client-safe description of paths that cannot be
@@ -212,17 +214,19 @@ func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (
 	startTime := time.Now()
 	var totalStats SyncStats
 	sessionID := fmt.Sprintf("sync-%d-%d", startTime.UnixNano(), os.Getpid())
+	stored, _ := keyring.LookupDevice(deviceName, ip)
+	tlsPort, certFP := stored.TLSPort, stored.CertFingerprint
 	var reporter *syncProgressReporter
 	if e.ReportProgress {
-		reporter = &syncProgressReporter{ip: ip, port: port, token: token, sessionID: sessionID, logger: e.logger}
-		_ = client.StartSyncSession(ip, port, token, sessionID, deviceName)
+		reporter = &syncProgressReporter{ip: ip, port: port, tlsPort: tlsPort, certFP: certFP, token: token, sessionID: sessionID, logger: e.logger}
+		_ = client.StartSyncSessionSecure(ip, port, tlsPort, certFP, token, sessionID, deviceName)
 	}
 
 	if e.logger != nil {
 		e.logger.StartSession(deviceName)
 	}
 
-	info, err := client.FetchServerInfo(ip, port)
+	info, err := client.FetchServerInfoSecure(ip, port, tlsPort, certFP)
 	if err != nil {
 		if e.logger != nil {
 			_ = e.logger.EndSession("FAILED", fmt.Sprintf("Failed to fetch device info: %v", err))
@@ -312,7 +316,7 @@ func (e *SyncEngine) SyncDevice(deviceName, ip string, port int, token string) (
 			}
 			progress("", SyncStats{}, true)
 		}
-		stats, folderErr := e.syncSingleFolder(deviceName, ip, port, info.TLSPort, info.CertFingerprint, token, rf.Name, resolvedLocal, cleanLocal, progress)
+		stats, folderErr := e.syncSingleFolder(deviceName, ip, port, tlsPort, certFP, token, rf.Name, resolvedLocal, cleanLocal, progress)
 		totalStats.CreatedCount += stats.CreatedCount
 		totalStats.UpdatedCount += stats.UpdatedCount
 		totalStats.DeletedCount += stats.DeletedCount
