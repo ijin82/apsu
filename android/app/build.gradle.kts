@@ -28,7 +28,7 @@ android {
     defaultConfig {
         applicationId = "io.github.ijin.apsu"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 35
         versionCode = 2
         versionName = appVersion
 
