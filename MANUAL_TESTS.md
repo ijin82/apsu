@@ -67,6 +67,11 @@
   mount, but the daemon auto-remounted the paired online device a few seconds
   later; direct `org.apsu.Daemon.Unmount` persisted. This CLI/daemon inconsistency
   leaves the CLI unmount and real GVfs unmount items unchecked.
+- 2027-01-02 — same device with a temporary TLS client `DavTestPC` (not retained):
+  WebDAV `PROPFIND` without a token returned `401`; with the token it returned
+  `207` and both shares were visible. PUT/GET/DELETE inside `apsuSync` succeeded,
+  while traversal and out-of-share requests returned `404`. Symlink creation is
+  denied by Android emulated storage, so the symlink case was not applicable.
 
 ---
 
@@ -166,9 +171,9 @@ APK. Run them at least for every produced ABI.
   same Wi-Fi network.
 - [ ] Pairing over the local network returns a token; PIN expiry and wrong-PIN
   behavior match the documented behavior.
-- [ ] WebDAV requests without a valid token are rejected; valid tokens can list and
+- [x] WebDAV requests without a valid token are rejected; valid tokens can list and
   transfer files only inside shared folders.
-- [ ] Attempts to access paths outside a shared folder (including `..` segments and
+- [x] Attempts to access paths outside a shared folder (including `..` segments and
   symlinks where applicable) are rejected.
 - [x] **Automated:** `TestServerPairingAndWebDAV`, `TestServerSecurityHardening`
   and `TestVFSSandboxAndSymlinkEscape` cover server-side authentication and
