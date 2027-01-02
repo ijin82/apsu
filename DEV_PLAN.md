@@ -191,7 +191,7 @@ Coordination notes:
 - [x] **Iteration 34** — Clean up Android foreground state on server startup failure (device verification pending).
 - [x] **Iteration 35** — Bind GNOME sync-history translations to the extension (dialog verification pending).
 - [x] **Iteration 36** — Show GNOME mapping-save success only after confirmation (dialog verification pending).
-- [ ] **Iteration 37** — Reconcile GNOME sync state on rejected or completed requests.
+- [x] **Iteration 37** — Reconcile GNOME sync state on rejected or completed requests (live verification pending).
 
 ---
 
@@ -1429,6 +1429,17 @@ events. The unified suite passed and the GNOME extension was updated locally.
 Save waits for a positive D-Bus reply, prevents duplicate requests, and keeps
 the dialog and edits on failure with an English/Russian notification. The
 unified suite passed and the GNOME extension was updated locally.
+
+### Iteration 37 — Implemented
+
+The extension keeps pending requests separate from daemon-reported sync status,
+honors negative method replies, and discards out-of-order or obsolete status
+replies. The daemon clears its busy state before emitting completion. The final
+unified run passed 15 groups with zero failures (ShellCheck and Bats unavailable),
+including 22 GNOME helper tests. The CLI, daemon, and extension were installed
+locally. The daemon is active; this Shell lacks `ReloadExtension`, and reports
+the extension enabled but inactive after disable/enable. A fresh GNOME session
+is needed to verify the installed extension. The APK was not installed on a phone.
 
 ---
 

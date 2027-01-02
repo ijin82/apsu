@@ -526,6 +526,8 @@ func (d *DaemonService) SyncDevice(deviceName, ip string, port int, allowMassDel
 
 	// Run sync in background goroutine to avoid blocking D-Bus calls or timing out
 	go func() {
+		var success bool
+		var message string
 		defer func() {
 			d.mu.Lock()
 			delete(d.syncingDevices, targetName)
@@ -534,24 +536,25 @@ func (d *DaemonService) SyncDevice(deviceName, ip string, port int, allowMassDel
 				d.devices[targetIP] = dev
 			}
 			d.mu.Unlock()
+			d.emitSyncCompleted(targetName, success, message)
 			d.emitStatusChanged()
 		}()
 
 		logger, loggerErr := apsusync.NewSyncLogger("")
 		if loggerErr != nil {
-			d.emitSyncCompleted(targetName, false, loggerErr.Error())
+			message = loggerErr.Error()
 			return
 		}
 		engine := apsusync.NewSyncEngineWithProgress(logger)
 		engine.AllowMassDeletion = allowMassDeletion
 		stats, summary, err := engine.SyncDevice(targetName, targetIP, targetPort, token)
 		if err != nil {
-			d.emitSyncCompleted(targetName, false, err.Error())
+			message = err.Error()
 			return
 		}
 
-		success := stats.ErrorCount == 0
-		d.emitSyncCompleted(targetName, success, summary)
+		success = stats.ErrorCount == 0
+		message = summary
 	}()
 
 	return true, "Sync started", "", nil

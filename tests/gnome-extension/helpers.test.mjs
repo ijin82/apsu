@@ -16,6 +16,7 @@ import {
     getQuickToggleState,
     getSyncEventLabel,
     getSyncStatusLabel,
+    isCurrentStatusReply,
     isDeviceSyncing,
     isForbiddenSyncPath,
     isSuccessfulDbusReply,
@@ -29,6 +30,7 @@ import {
     parseSyncFoldersJson,
     parseSyncFoldersResult,
     parseSyncHistoryJson,
+    settlePendingSync,
     summarizeDevices,
     validateSyncMappings,
 } from '../../gnome-extension/helpers.js';
@@ -59,6 +61,29 @@ test('D-Bus success requires a positive application reply', () => {
     assert.equal(isSuccessfulDbusReply([], null), false);
     assert.equal(isSuccessfulDbusReply(null, null), false);
     assert.equal(isSuccessfulDbusReply([true], new Error('transport')), false);
+});
+
+test('sync replies cannot settle a replacement request or restore an old status', () => {
+    const pending = new Map();
+    const rejected = {};
+    pending.set('Phone', rejected);
+    assert.equal(settlePendingSync(pending, 'Phone', rejected), true);
+    assert.equal(isDeviceSyncing({name: 'Phone', isSyncing: false}, pending), false);
+
+    const finished = {};
+    const next = {};
+    pending.set('Phone', finished);
+    pending.delete('Phone'); // Completion signal arrived before the method reply.
+    pending.set('Phone', next);
+    assert.equal(settlePendingSync(pending, 'Phone', finished), false);
+    assert.equal(settlePendingSync(pending, 'Phone', next), true);
+
+    const oldStatus = {};
+    const currentStatus = {};
+    assert.equal(isCurrentStatusReply(oldStatus, currentStatus, ':1.2', ':1.2'), false);
+    assert.equal(isCurrentStatusReply(currentStatus, currentStatus, ':1.2', ':1.3'), false);
+    assert.equal(isCurrentStatusReply(currentStatus, currentStatus, ':1.2', ':1.2'), true);
+    assert.equal(isCurrentStatusReply(currentStatus, currentStatus, null, null), false);
 });
 
 test('parseDevicesJson returns only object entries', () => {

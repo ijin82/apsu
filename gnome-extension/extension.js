@@ -22,6 +22,7 @@ import {
     getQuickToggleState,
     getSyncEventLabel,
     getSyncStatusLabel,
+    isCurrentStatusReply,
     isDeviceSyncing,
     isSuccessfulDbusReply,
     isValidHost,
@@ -32,6 +33,7 @@ import {
     parseProtectedSyncPathsJson,
     parseSyncHistoryJson,
     parseSyncFoldersResult,
+    settlePendingSync,
     summarizeDevices,
     validateSyncMappings,
 } from './helpers.js';
@@ -730,7 +732,8 @@ export default class ApsuExtension extends Extension {
         this._phoneIP = '';
         this._phonePort = 8484;
         this._daemonProc = null;
-        this._dbusGeneration = 0;
+        this._dbusGeneration = (this._dbusGeneration || 0) + 1;
+        this._latestStatusRequest = null;
         this._proxy = null;
         this._signalId = null;
         this._syncStartedSignalId = null;
@@ -742,7 +745,7 @@ export default class ApsuExtension extends Extension {
         this._settingsDialogClosedId = null;
         this._historyDialog = null;
         this._historyDialogClosedId = null;
-        this._syncingDevices = new Set();
+        this._syncingDevices = new Map();
         this._lastDevices = [];
 
         // Clean up any preexisting/orphaned toggles in Quick Settings grid (e.g. from previous reloads)
@@ -1082,6 +1085,8 @@ export default class ApsuExtension extends Extension {
                             return;
                         }
                         const running = proxy.g_name_owner !== null;
+                        this._latestStatusRequest = null;
+                        this._syncingDevices?.clear();
                         this._isActive = running;
                         if (this._indicator) {
                             this._indicator.visible = running;
@@ -1090,9 +1095,6 @@ export default class ApsuExtension extends Extension {
                             this._startPolling();
                         } else {
                             this._stopPolling();
-                            if (this._syncingDevices) {
-                                this._syncingDevices.clear();
-                            }
                             this._renderedDevicesKey = '';
                             this._updateUIState([]);
                         }
@@ -1108,9 +1110,6 @@ export default class ApsuExtension extends Extension {
                         if (!this._enabled || generation !== this._dbusGeneration) {
                             return;
                         }
-                        if (this._syncingDevices) {
-                            this._syncingDevices.add(device);
-                        }
                         this._renderedDevicesKey = '';
                         this._refreshStatus();
                     });
@@ -1118,10 +1117,9 @@ export default class ApsuExtension extends Extension {
                         if (!this._enabled || generation !== this._dbusGeneration) {
                             return;
                         }
-                        if (this._syncingDevices) {
-                            this._syncingDevices.delete(device);
-                        }
+                        this._syncingDevices?.delete(device);
                         this._renderedDevicesKey = '';
+                        this._updateUIState(this._lastDevices.map(d => d.name === device ? {...d, isSyncing: false} : d));
                         this._refreshStatus();
                     });
 
@@ -1142,7 +1140,13 @@ export default class ApsuExtension extends Extension {
             return;
         }
 
-        this._proxy.GetDevicesJSONRemote((result, error) => {
+        const proxy = this._proxy;
+        const owner = proxy.g_name_owner;
+        const request = {};
+        this._latestStatusRequest = request;
+        proxy.GetDevicesJSONRemote((result, error) => {
+            if (!this._enabled || proxy !== this._proxy ||
+                !isCurrentStatusReply(request, this._latestStatusRequest, owner, proxy.g_name_owner)) return;
             if (error) {
                 // If daemon is starting up or restarting, attempt to reconnect
                 this._updateUIState([]);
@@ -1160,16 +1164,6 @@ export default class ApsuExtension extends Extension {
     _updateUIState(devices = []) {
         if (!this._enabled) return;
         this._lastDevices = devices;
-        if (this._syncingDevices) {
-            devices.forEach(d => {
-                if (d.isSyncing) {
-                    this._syncingDevices.add(d.name);
-                } else if (!d.isOnline) {
-                    // Device went offline -> clear sync state
-                    this._syncingDevices.delete(d.name);
-                }
-            });
-        }
         const summary = summarizeDevices(devices);
         const anyMounted = summary.anyMounted;
         const anyOnline = summary.anyOnline;
@@ -1340,22 +1334,22 @@ export default class ApsuExtension extends Extension {
     }
 
     syncDevice(name, ip, port) {
-        if (!this._proxy) return;
-        if (this._syncingDevices) {
-            this._syncingDevices.add(name);
-        }
+        const proxy = this._proxy;
+        if (!proxy || !this._syncingDevices || this._syncingDevices.has(name)) return;
+        const request = {};
+        this._syncingDevices.set(name, request);
         this._renderedDevicesKey = '';
         if (this._lastDevices) {
             this._updateUIState(this._lastDevices);
         }
-        this._proxy.SyncDeviceRemote(name, ip || '', port || 8484, false, (result, err) => {
-            if (err) {
-                if (this._syncingDevices) {
-                    this._syncingDevices.delete(name);
-                }
-                this._renderedDevicesKey = '';
-                this._refreshStatus();
+        proxy.SyncDeviceRemote(name, ip || '', port || 8484, false, (result, err) => {
+            if (!this._enabled || proxy !== this._proxy || !settlePendingSync(this._syncingDevices, name, request)) return;
+            if (!isSuccessfulDbusReply(result, err)) {
+                Main.notify(this._t('apsu Error'), this._t('Could not start sync. Check that the phone is online and paired.'));
             }
+            this._renderedDevicesKey = '';
+            this._updateUIState(this._lastDevices);
+            this._refreshStatus();
         });
     }
 

@@ -42,6 +42,16 @@ export function isSuccessfulDbusReply(result, error) {
     return !error && Array.isArray(result) && result[0] === true;
 }
 
+export function settlePendingSync(pending, name, request) {
+    if (pending?.get(name) !== request) return false;
+    pending.delete(name);
+    return true;
+}
+
+export function isCurrentStatusReply(request, latest, owner, currentOwner) {
+    return request === latest && owner !== null && owner === currentOwner;
+}
+
 export function parseDevicesJson(jsonText) {
     return parseJsonArray(jsonText);
 }

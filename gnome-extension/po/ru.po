@@ -202,6 +202,9 @@ msgstr "Настройки папок синхронизации сохране�
 msgid "Could not save sync folder settings. Please try again."
 msgstr "Не удалось сохранить настройки папок синхронизации. Попробуйте ещё раз."
 
+msgid "Could not start sync. Check that the phone is online and paired."
+msgstr "Не удалось начать синхронизацию. Проверьте подключение телефона и сопряжение."
+
 msgid "Sync in progress"
 msgstr "Идёт синхронизация"
 

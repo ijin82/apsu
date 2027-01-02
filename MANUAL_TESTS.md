@@ -625,6 +625,17 @@ upgrade behavior.
   Reconnect, reopen the dialog if needed, save with the daemon available, and
   verify it closes only after the positive reply and the mapping persists.
 
+## Follow-Up Review — Iteration 37: GNOME Sync State
+
+- [x] **Automated:** `sync replies cannot settle a replacement request or
+  restore an old status` verifies rejected-request cleanup, completion before
+  a method reply, and stale snapshots from an older request or daemon owner.
+- [ ] In GNOME, request a sync after revoking the PC on a test phone, then
+  request a sync again after pairing. The rejected attempt shows an error and
+  clears the busy state; the successful attempt shows progress and returns to
+  idle as soon as it finishes. Restart the daemon during a disposable sync and
+  confirm the indicator does not retain a stale busy state.
+
 ---
 
 ## Manual-Only Coverage Matrix (Keep Updated)
