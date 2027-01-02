@@ -34,6 +34,10 @@ function translate(t, text) {
     return typeof t === 'function' ? t(text) : text;
 }
 
+export function bindTranslator(extension) {
+    return text => extension._t(text);
+}
+
 export function parseDevicesJson(jsonText) {
     return parseJsonArray(jsonText);
 }

@@ -609,6 +609,13 @@ upgrade behavior.
 - [ ] On a test network where mDNS registration fails but the listener can bind,
   confirm that direct IP access, foreground state and sync keep working.
 
+## Follow-Up Review — Iteration 35: GNOME History Translation
+
+- [x] **Automated:** `history translations retain the extension receiver`
+  verifies that both status and event formatting retain a receiver-dependent translator.
+- [ ] With at least one completed sync with file events, open GNOME Sync History
+  in English and Russian. Status and event labels render and all sessions appear.
+
 ---
 
 ## Manual-Only Coverage Matrix (Keep Updated)

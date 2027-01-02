@@ -189,7 +189,7 @@ Coordination notes:
 - [x] **Iteration 32** — Report incomplete sync consistently across clients (live verification pending).
 - [x] **Iteration 33** — Preserve Android configuration edits when revoking devices (device verification pending).
 - [x] **Iteration 34** — Clean up Android foreground state on server startup failure (device verification pending).
-- [ ] **Iteration 35** — Bind GNOME sync-history translations to the extension.
+- [x] **Iteration 35** — Bind GNOME sync-history translations to the extension (dialog verification pending).
 - [ ] **Iteration 36** — Show GNOME mapping-save success only after confirmation.
 - [ ] **Iteration 37** — Reconcile GNOME sync state on rejected or completed requests.
 
@@ -1418,6 +1418,11 @@ in the unified suite, and the ARM64 library and debug APK were rebuilt.
 Android serializes native start/stop off the main thread and cleans up failed
 starts. An mDNS error is degraded discovery rather than listener failure. The
 unified suite passed and the ARM64 library and debug APK were rebuilt.
+
+### Iteration 35 — Implemented
+
+The GNOME history dialog uses a receiver-bound translator for statuses and
+events. The unified suite passed and the GNOME extension was updated locally.
 
 ---
 

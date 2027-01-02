@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
 import {
+    bindTranslator,
     buildDavUri,
     cleanSyncPath,
     formatText,
@@ -42,6 +43,13 @@ test('parsePairResult extracts success, server name, and error', () => {
     );
     assert.deepEqual(parsePairResult(undefined), {success: false, serverName: '', errorMsg: ''});
     assert.deepEqual(parsePairResult([]), {success: false, serverName: '', errorMsg: ''});
+});
+
+test('history translations retain the extension receiver', () => {
+    const extension = {prefix: 'Localized: ', _t(text) { return this.prefix + text; }};
+    const t = bindTranslator(extension);
+    assert.match(getSyncStatusLabel('completed', t), /^Localized: /);
+    assert.match(getSyncEventLabel('file_create', t), /^Localized: /);
 });
 
 test('parseDevicesJson returns only object entries', () => {

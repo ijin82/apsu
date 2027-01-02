@@ -11,6 +11,7 @@ import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 
 import {
+    bindTranslator,
     buildDavUri,
     formatText,
     getDefaultProtectedSyncPolicy,
@@ -531,12 +532,13 @@ class ApsuHistoryDialog extends ModalDialog.ModalDialog {
                 }));
                 return;
             }
+            const t = bindTranslator(this._ext);
             for (const session of sessions) {
                 this._list.add_child(new St.Label({
                     text: session.header || '',
                     style_class: 'apsu-history-header',
                 }));
-                const statusLabel = getSyncStatusLabel(session.status_code || session.status, this._ext._t);
+                const statusLabel = getSyncStatusLabel(session.status_code || session.status, t);
                 if (statusLabel || session.summary) {
                     this._list.add_child(new St.Label({
                         text: `${statusLabel}${session.summary ? ': ' + session.summary : ''}`,
@@ -550,7 +552,7 @@ class ApsuHistoryDialog extends ModalDialog.ModalDialog {
                     const parts = [
                         event.timestamp || '',
                         event.folder || '',
-                        getSyncEventLabel(event.kind, this._ext._t),
+                        getSyncEventLabel(event.kind, t),
                         event.path || '',
                     ].filter(part => part !== '');
                     const lineLabel = new St.Label({
