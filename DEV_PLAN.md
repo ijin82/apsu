@@ -50,7 +50,7 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–6, 8–17:
+Updated after Iterations 1–6, 8–18:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
@@ -58,7 +58,7 @@ Updated after Iterations 1–6, 8–17:
 | `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 70.3%; client 80.4%, dbus 41.6%, discovery 63.9%, keyring 79.0%, mount 91.9%, sync 85.2%, cmd/apsu 24.9% |
 | `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest` (23 JVM tests) | JaCoCo line coverage 13.6% overall (UI/Service untested); floor 10% |
 | `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests with coverage | `helpers.test.mjs` (12 Node tests) | lines 99.22%, branches 92.17%, functions 97.14% |
-| `scripts/` | Bash; shellcheck; Bats | 2 Bats tests + shellcheck | n/a |
+| `scripts/` | Bash; shellcheck; Bats | 6 Bats tests + shellcheck | n/a |
 
 Unified local runner: `./scripts/test.sh`. CI workflow:
 `.github/workflows/ci.yml` (Go, Android unit tests, language and GNOME helper
@@ -73,6 +73,10 @@ Known gaps:
 - GNOME Shell UI, D-Bus integration, dialogs, and version compatibility remain
   manual; pure extension logic is now covered by Node tests.
 - The CI workflow has not yet run remotely; first push/PR verification is pending.
+- The 2027-01-02 full-project review is scheduled as Iterations 19–27 below.
+  `docs/review/2027-01-02/NEED_FIX_2027_1.md` remains the detailed evidence source;
+  the draft `FIX_PLAN_2027_1.md` and the older partial
+  `BACKUP_RESTORED_2027_1.md` in the same directory are superseded by this plan.
 - Desktop `sync_history.log` still flushes each text session at `EndSession`; the
   core session history (used by the phone) persists structured events incrementally.
 - BUG-2's background-disconnection root cause has not yet been reproduced/confirmed
@@ -168,6 +172,16 @@ Coordination notes:
 - [x] **Iteration 15** — Bump default CLI, Android, and GNOME extension versions.
 - [x] **Iteration 16** — Align Android Gradle toolchain with Android Studio.
 - [x] **Iteration 17** — Silence repeated foreground-service notification sounds (BUG-5, manual verification pending).
+- [x] **Iteration 18** — Selective component build/install script (manual verification pending).
+- [ ] **Iteration 19** — Trust and server-truth foundation.
+- [ ] **Iteration 20** — End-to-end TLS transport (blocked by D1).
+- [ ] **Iteration 21** — Session and local-path safety.
+- [ ] **Iteration 22** — Core durability, consistency, and cleanup.
+- [ ] **Iteration 23** — CLI/daemon correctness.
+- [ ] **Iteration 24** — Android background reliability.
+- [ ] **Iteration 25** — GNOME lifecycle and cleanup.
+- [ ] **Iteration 26** — Contracts, localization, and structured UI.
+- [ ] **Iteration 27** — Repository hygiene and verification closure.
 
 ---
 
@@ -867,8 +881,336 @@ changed.
 
 ---
 
+## Consolidated Review Remediation (2027-01-02)
+
+### Source reconciliation
+
+The 2027-01-02 review supplied three documents, archived under
+`docs/review/2027-01-02/`:
+
+- `NEED_FIX_2027_1.md` — full finding evidence (70 finding IDs plus 7 repository
+  hygiene items).
+- `FIX_PLAN_2027_1.md` — draft iteration grouping, superseded by this plan.
+- `BACKUP_RESTORED_2027_1.md` — older partial copy of `NEED_FIX_2027_1.md`,
+  superseded.
+
+`DEV_PLAN.md` is the canonical tracking document. The source files are retained as
+historical evidence; their checklists are not authoritative.
+
+Corrections applied while consolidating:
+
+- Each item is assigned to exactly one iteration. The draft assigned `SEC-2`,
+  `CORE-9`, `CORE-13`, `CORE-14`, and `CORE-6` more than once.
+- Manual checks use `MANUAL_TESTS.md`; the draft's reference to a non-existent
+  `MANUAL_TESTS_2027_1.md` was removed.
+- `HYG-3` was resolved by adding the missing Iteration 18 entry to the overview.
+- `CORE-1` and `CORE-2` should be handled first in Iteration 19: a previous race-test
+  attempt that stopped the server during `ServeTLS` triggered the `CORE-2` panic.
+- `AND-4` is partially addressed by Iteration 17 (silent channel and
+  `setOnlyAlertOnce`); de-duplicating unchanged notification updates remains open.
+- `HYG-7` is a duplicate of `SEC-8` and is not scheduled separately.
+
+Current review status: **77 records** — 74 open, 1 partially addressed (`AND-4`),
+1 resolved (`HYG-3`), and 1 duplicate (`HYG-7`).
+
+### Decision gates
+
+No decision is required to start Iteration 19. The following decisions block the
+listed items; ask the user before implementing those items.
+
+| ID | Decision | Blocks | Status |
+|---|---|---|---|
+| D1 | Should TLS become the default transport for all authenticated traffic, with the pairing response as the trust anchor? This may require re-pairing existing devices. | Iteration 20 (`SEC-1`, `SEC-2`) | Open |
+| D2 | Should the GNOME extension be localized (EN + RU) like the Android app? | `GNOME-7` (Iteration 26) | Open |
+| D3 | Should `targetSdk` be bumped to 35 with the Android 14/15 foreground-service type review? | `AND-11` (Iteration 24) | Open |
+| D4 | Should the stale tracked debug metadata and root extension zip be deleted, or regenerated? | `HYG-1`, `HYG-2` (Iteration 27) | Open |
+| D5 | Confirm the versioning/release scheme (`1.6.0`, `versionCode 2`, extension integer `2`) and whether `versionCode` must be derived from `versionName`. | `API-2` (Iteration 27) | Partially settled |
+| D6 | Is the LAN threat model "trusted devices only", or must the VFS symlink TOCTOU window be closed? | `SEC-4` (Iteration 21) | Open |
+
+### Iteration assignment
+
+Every finding below is tracked in exactly one of Iterations 19–27. Each iteration
+section lists its items with checkboxes; full reproduction details remain in
+`NEED_FIX_2027_1.md`.
+
+| Iteration | Items |
+|---|---|
+| 19 | `CORE-1`, `CORE-2`, `SEC-3`, `GNOME-9`, `CLI-1` |
+| 20 | `SEC-1`, `SEC-2`, `CORE-9`, `CORE-13`, `CORE-14` |
+| 21 | `SEC-4`, `SEC-5`, `SEC-6`, `SEC-7`, `CORE-5`, `CORE-6` |
+| 22 | `CORE-3`, `CORE-4`, `CORE-7`, `CORE-8`, `CORE-10`, `CORE-11`, `CORE-12`, `CORE-15`, `CORE-16` |
+| 23 | `CLI-2`–`CLI-13` |
+| 24 | `AND-1`–`AND-8`, `AND-10`–`AND-13` |
+| 25 | `GNOME-1`–`GNOME-6`, `GNOME-8`, `GNOME-10`–`GNOME-12` |
+| 26 | `API-1`, `API-3`, `AND-9`, `GNOME-7`, `GNOME-13` |
+| 27 | `API-2`, `SEC-8`, `HYG-1`–`HYG-6`, `TEST-1`–`TEST-4` |
+
+---
+
+## Iteration 19 — Trust and Server-Truth Foundation (Planned; no blocking decision)
+
+**Goal:** make the existing security and failure-reporting guarantees true, and
+make failed CLI operations detectable by scripts.
+
+- [ ] `CORE-1` — complete the server-state accessor conversion, including
+  `/api/info` and `/api/pair`, and add `-race` coverage for concurrent
+  `Start`/`Stop` with in-flight requests (after `CORE-2` makes `ServeTLS`
+  shutdown safe).
+- [ ] `CORE-2` — stop swallowing `ServeTLS` failures; clear advertised TLS
+  state/fields on failure, expose the error in status, and log it.
+- [ ] `SEC-3` — use protected-subtree semantics for system paths, share one list
+  with the extension, normalize `..` before comparison, and keep legitimate home
+  subfolders allowed.
+- [ ] `GNOME-9` — align the extension's client-side forbidden-path check with the
+  shared engine rules and add `..`/trailing-slash tests.
+- [ ] `CLI-1` — return non-zero exit codes from failed `apsu` commands, propagate
+  `systemctl` failures, and add command error-path tests.
+
+**Verification:** regression tests for each item (including race, TLS-failure,
+path-table/fuzz, and CLI exit-code tests); `MANUAL_TESTS.md` → Review Iteration 19.
+
+---
+
+## Iteration 20 — End-to-End TLS Transport (Planned; blocked by D1)
+
+**Goal:** make pairing, authentication, mounting, and sync metadata use the pinned
+TLS identity where the device advertises it, without silently downgrading.
+
+- [ ] `SEC-1` — use persisted `tls_port` and `cert_fingerprint` for authenticated
+  calls; reject empty/mismatched fingerprints instead of accepting any certificate;
+  surface a re-pair hint on identity change.
+- [ ] `SEC-2` — stop sending PINs, bearer tokens, heartbeats, and sync metadata in
+  plaintext when TLS is available; enforce the chosen pairing/transfer policy and
+  document the compatibility path for older servers.
+- [ ] `CORE-9` — keep certificate coverage stable across IP changes by including
+  the mDNS/DNS name and rotating only when coverage is genuinely lost.
+- [ ] `CORE-13` — make the desktop daemon advertise the same TLS TXT records as the
+  Android server.
+- [ ] `CORE-14` — inject the version into `/api/info` instead of reporting a
+  hardcoded `1.0`; use it for transport/API compatibility checks.
+
+**Verification:** pinned and mismatched TLS `httptest` servers, scheme/header
+assertions, mDNS TXT tests, version-injection tests; `MANUAL_TESTS.md` → Review
+Iteration 20.
+
+---
+
+## Iteration 21 — Session and Local-Path Safety (Planned; `SEC-4` blocked by D6)
+
+**Goal:** close session-ownership, secret-exposure, and VFS path-swap gaps and make
+sync-session state transitions explicit.
+
+- [ ] `SEC-4` — close the VFS symlink TOCTOU window with descriptor-relative checks
+  (`openat`/`O_NOFOLLOW`) if required by D6; otherwise document the accepted risk.
+- [ ] `SEC-5` — stop passing tokens/PINs in process arguments; use stdin/env or
+  interactive prompts and cover argv contents with fake-binary tests.
+- [ ] `SEC-6` — issue session IDs server-side or scope them per authenticated
+  device; reject another client's session ID instead of overwriting it.
+- [ ] `SEC-7` — sanitize device names in sync-session start with the same rules
+  used during pairing.
+- [ ] `CORE-5` — add a legal sync-session state machine, reject unknown statuses,
+  make `finish` idempotent, and clamp counters.
+- [ ] `CORE-6` — enforce both session and event caps, including eviction of the
+  oldest non-current session.
+
+**Verification:** adversarial session/ownership tests, name-sanitization cases,
+state-transition matrix, cap-overflow tests, and a TOCTOU test where applicable;
+`MANUAL_TESTS.md` → Review Iteration 21.
+
+---
+
+## Iteration 22 — Core Durability, Consistency, and Cleanup (Planned)
+
+**Goal:** make persisted server state durable and remove false-success and
+inconsistent-path behavior.
+
+- [ ] `CORE-3` — write `apsu_config.json` atomically with a backup fallback and
+  recover from a truncated primary file.
+- [ ] `CORE-4` — batch/persist `last_used` updates instead of rewriting the full
+  config per authenticated request, and remove the flaky
+  `TestPairingManager_Success` temp-dir cleanup caused by detached writes.
+- [ ] `CORE-7` — propagate or context-log suppressed errors, including history
+  write/rename failures and mDNS startup failures.
+- [ ] `CORE-8` — make folder duplicate detection consistent with case-insensitive
+  routing, or route case-sensitively, and add duplicate-name tests.
+- [ ] `CORE-10` — move constructor disk I/O to an explicit load step with a
+  reportable error.
+- [ ] `CORE-11` — restrict heartbeat methods and apply rate limiting consistently
+  to sync endpoints.
+- [ ] `CORE-12` — make the JNI bridge safe for non-BMP and NUL characters.
+- [ ] `CORE-15` — use `url.PathUnescape` and extend SAF path normalization for
+  `home:` and SD-card volumes.
+- [ ] `CORE-16` — evaluate and, if practical, replace the stale
+  `zeroconf`/`miekg/dns` dependency chain while preserving the fake seam.
+
+**Verification:** crash/truncation recovery, burst-write bounds, mDNS failure,
+special-character path/JNI round trips, method/rate-limit tests, and a dependency
+compatibility test; `MANUAL_TESTS.md` → Review Iteration 22.
+
+---
+
+## Iteration 23 — CLI/Daemon Correctness (Planned)
+
+**Goal:** make the daemon responsive, multi-device-safe, and honest about failures.
+
+- [ ] `CLI-2` — narrow lock scope and move network/subprocess I/O outside the
+  device-state lock.
+- [ ] `CLI-3` — make sync loggers session/device-scoped so concurrent devices do
+  not mix history or progress.
+- [ ] `CLI-4` — make client-config writes safe across processes with unique temp
+  names and advisory locking.
+- [ ] `CLI-5` — resolve tokens by device identity and stop unsafe `default_token`
+  fallbacks.
+- [ ] `CLI-6` — surface suppressed errors instead of reporting success or empty
+  lists.
+- [ ] `CLI-7` — report corrupt/unreadable client configuration and provide a repair
+  hint.
+- [ ] `CLI-8` — upload to a temporary remote name and atomically rename into place
+  with leftover cleanup.
+- [ ] `CLI-9` — count files and directories in the mass-deletion guard and expose
+  the documented override.
+- [ ] `CLI-10` — replace the 3-second discovery storm with mDNS-first/slow-subnet
+  probing and backoff.
+- [ ] `CLI-11` — consolidate device resolution and the default port constant.
+- [ ] `CLI-12` — remove dead API wrappers and stale literal paths.
+- [ ] `CLI-13` — tidy Go modules and align Go directives/document prerequisites.
+
+**Verification:** fake-device concurrency tests, two-device logger tests,
+multi-process config tests, interrupted-upload recovery, discovery/backoff tests,
+and token-resolution matrices; `MANUAL_TESTS.md` → Review Iteration 23.
+
+---
+
+## Iteration 24 — Android Background Reliability (Planned; `AND-11` blocked by D3)
+
+**Goal:** remove main-thread blocking, service leaks, notification noise, and
+config/port assumptions from the Android app.
+
+- [ ] `AND-1` — move status/session/history/config I/O and JNI calls off the main
+  thread with a state holder/IO dispatcher.
+- [ ] `AND-2` — cancel the service scope and prevent lock re-acquisition after
+  stop.
+- [ ] `AND-3` — make `stop()` use a correct foreground/stop-service lifecycle.
+- [ ] `AND-4` — notify only when the rendered notification changes; preserve the
+  silent channel from Iteration 17.
+- [ ] `AND-5` — re-localize the notification channel when the app language changes.
+- [ ] `AND-6` — catch native-loading `Error`s and show a localized engine-unavailable
+  state.
+- [ ] `AND-7` — use the runtime port/URL from status and string resources.
+- [ ] `AND-8` — build default config JSON with a real JSON encoder.
+- [ ] `AND-10` — make the SAF storage model honest and handle SD-card/non-primary
+  volumes according to the chosen model.
+- [ ] `AND-11` — review the `targetSdk`/foreground-service type policy and test
+  long-running sessions on Android 14/15 after D3.
+- [ ] `AND-12` — remove dead resources/imports and add localized content
+  descriptions.
+- [ ] `AND-13` — add `android:localeConfig` while keeping the in-app language
+  switcher.
+
+**Verification:** extracted pure-logic tests, config/port/notification tests, JNI
+error-state tests, and `MANUAL_TESTS.md` → Review Iteration 24.
+
+---
+
+## Iteration 25 — GNOME Lifecycle and Cleanup (Planned)
+
+**Goal:** make the extension safe across daemon restarts, dialog closes, and
+disable/enable cycles, and remove its legacy/dead UI code.
+
+- [ ] `GNOME-1` — make D-Bus proxy/signal initialization idempotent and disconnect
+  old handlers before reconnecting.
+- [ ] `GNOME-2` — define one teardown path that stops the fallback daemon child
+  and documents mount behavior when the extension is disabled.
+- [ ] `GNOME-3` — guard async dialog callbacks with generation/null checks.
+- [ ] `GNOME-4` — manage/kill the `zenity` subprocess, remove the forced X11
+  override, and document the picker dependency.
+- [ ] `GNOME-5` — only clean up Quick Settings toggles owned by Apsu.
+- [ ] `GNOME-6` — remove the dead `_checkInitialDaemon()` path.
+- [ ] `GNOME-8` — remove legacy `.qsync-*` rules, unused classes, and stale inline
+  styles.
+- [ ] `GNOME-10` — establish one D-Bus interface source of truth and resolve the
+  three dead methods.
+- [ ] `GNOME-11` — remove the hardcoded fallback IP and share the mount URI rule.
+- [ ] `GNOME-12` — validate six-digit PINs with one shared rule.
+
+**Verification:** helper/contract tests where possible plus `MANUAL_TESTS.md` →
+Review Iteration 25 (daemon restarts, rapid dialog closes, Wayland picker, foreign
+Quick Settings toggle).
+
+---
+
+## Iteration 26 — Contracts, Localization, and Structured UI (Planned; `GNOME-7` blocked by D2)
+
+**Goal:** make cross-component payloads contract-tested and avoid exposing raw
+engine prose or divergent history formats in localized UIs.
+
+- [ ] `API-1` — add shared JSON/D-Bus contract fixtures and tests consumed by Go,
+  Kotlin, and Node.
+- [ ] `API-3` — define the six-digit PIN format once and mirror it in core,
+  Android, and the extension.
+- [ ] `AND-9` — replace English engine prose in the Russian Android UI with
+  structured status/event codes mapped to localized strings.
+- [ ] `GNOME-7` — localize the extension if D2 approves, keeping helpers
+  translation-agnostic and testable.
+- [ ] `GNOME-13` — align Android and GNOME sync-history presentation on shared
+  structured records/status vocabulary.
+
+**Verification:** golden fixtures across Go/Kotlin/Node, PIN-rule tests, and
+`MANUAL_TESTS.md` → Review Iteration 26 (localized statuses, history parity, invalid
+PIN handling).
+
+---
+
+## Iteration 27 — Repository Hygiene and Verification Closure (Planned)
+
+**Goal:** remove stale artifacts, run the never-executed verification passes, and
+close the documented test/versioning gaps.
+
+- [x] `HYG-3` — Iteration 18 is now present in the overview; resolved by this plan
+  update.
+- [ ] `HYG-1` — delete the stale tracked debug metadata or regenerate/ignore it
+  per D4.
+- [ ] `HYG-2` — delete or regenerate the stale root extension zip per D4.
+- [ ] `HYG-4` — run CI remotely and record the first green/failed result.
+- [ ] `HYG-5` — run the Iteration 7 manual pass and tick only verified checklist
+  items.
+- [ ] `HYG-6` — review README architecture wording against the four components.
+- [ ] `SEC-8` — move signing credentials out of the worktree, rotate if needed,
+  and verify a release build using the new location.
+- [ ] `API-2` — document and audit versioning/release derivation and tag flow
+  after D5.
+- [ ] `TEST-1` — close the listed core test gaps.
+- [ ] `TEST-2` — close the listed CLI/daemon test gaps.
+- [ ] `TEST-3` — extract and test the remaining Android pure logic.
+- [ ] `TEST-4` — keep GNOME helpers pure/key-based and document runtime-only
+  coverage limits.
+
+**Note:** `HYG-7` is the same issue as `SEC-8`; no separate work item is tracked.
+
+**Verification:** clean repository/git status for generated artifacts, recorded CI
+run, completed manual-pass checklist, release build with the new signing location,
+and coverage above the recorded floors; `MANUAL_TESTS.md` → Review Iteration 27.
+
+---
+
+## Review Iteration Completion Rules
+
+- Complete one review iteration at a time, in the assigned order unless a decision
+  gate or dependency is explicitly resolved.
+- Every behavior change includes an automated regression test where technically
+  possible; a fix is not complete just because the UI no longer shows a symptom.
+- Add unchecked manual items to the corresponding **Review Iteration** section in
+  `MANUAL_TESTS.md` in the same change.
+- Run `./scripts/test.sh`, install/update the affected local components, and report
+  exact manual steps before committing code and documentation.
+- Update the checkboxes in this section and the iteration overview as work lands;
+  tick manual items only after the user confirms real-device/session verification.
+- Do not bump any version while working through this backlog unless the user
+  explicitly asks.
+
+---
+
 ## Backlog / Ideas (Not Yet Scheduled)
 
-- [ ] Audit and document the versioning/release process across CLI, Android, GNOME
-  metadata, git tags, and `scripts/build_release.sh`.
-- [ ] Review `README.md` architecture wording against the four runtime components.
+No additional unplanned items. The two former backlog entries are now tracked as
+`API-2` and `HYG-6` in Iteration 27.

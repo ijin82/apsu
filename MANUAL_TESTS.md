@@ -362,6 +362,147 @@ that work is done.
 
 ---
 
+## Consolidated Review Remediation (2027-01-02)
+
+These checks accompany Iterations 19–27 in `DEV_PLAN.md`. Automated tests cover
+the deterministic parts; the checks below cover real device, GNOME, network, and
+upgrade behavior.
+
+### Review Iteration 19 — Trust and Server-Truth Foundation
+- [ ] In GNOME Sync Settings, try `/etc`, `/etc/ssh`, `/usr/share`,
+  `/home/<user>/../etc`, another user's home, and a symlink to `/etc`. Each must be
+  rejected in the dialog, and the same paths must remain rejected when supplied
+  outside the dialog.
+- [ ] Confirm a legitimate subfolder such as `/home/<user>/Music` is still accepted.
+- [ ] Cause `apsu pair`, `apsu mount`, `apsu sync`, and a `service` command to fail;
+  `echo $?` must be non-zero. Successful commands must still return zero.
+- [ ] Occupy the TLS listener port before starting the server. The server must
+  report TLS as unavailable, must not advertise a dead `tls_port` in discovery or
+  API responses, and must remain usable according to the chosen fallback policy.
+- [ ] Run a concurrent start/stop stress test or the race-detector suite; no
+  server-state race warnings should appear.
+
+### Review Iteration 20 — End-to-End TLS Transport
+- [ ] Pair a fresh TLS-capable phone, mount it, and run a sync. Confirm the
+  authenticated traffic is over the pinned TLS endpoint and that PINs, bearer
+  tokens, and sync metadata do not appear in cleartext captures.
+- [ ] Verify the mount uses `davs://` when TLS is pinned, or confirm the documented
+  compatibility limitation if the platform cannot trust the self-signed
+  certificate.
+- [ ] Start an older server without TLS. The desktop must show an explicit
+  compatibility warning rather than silently downgrading secure traffic.
+- [ ] Restart the phone server so it generates a new certificate. The desktop must
+  report an identity change/re-pair requirement instead of trusting the new
+  certificate automatically; after re-pairing, mount and sync work.
+- [ ] Verify the desktop daemon advertises the same TLS TXT keys as the Android
+  server, and `/api/info` reports the injected application/protocol version rather
+  than a hardcoded version.
+
+### Review Iteration 21 — Session and Local-Path Safety
+- [ ] Sync two devices concurrently. Progress, history events, and completion
+  results must stay associated with the correct device.
+- [ ] With two paired clients, attempt to start/update/finish another client's sync
+  session ID. The second client must be rejected and the first session must remain
+  intact.
+- [ ] Submit a device name containing control characters, ANSI escapes, an emoji,
+  and a very long value. History and UI must be safe and bounded.
+- [ ] On macOS/CLI mount paths, inspect process arguments and shell history while
+  authenticating; tokens and PINs must not appear there.
+- [ ] Verify a finished session rejects a transition back to active, and repeating
+  finish is idempotent. If D6 requires closing the VFS TOCTOU window, attempt a
+  directory-to-symlink swap and confirm access stays inside the shared root.
+
+### Review Iteration 22 — Core Durability, Consistency, and Cleanup
+- [ ] Truncate/corrupt `apsu_config.json` (or simulate a power loss during write)
+  and restart. The server must recover from the backup or report a clear error; it
+  must not silently lose the configuration.
+- [ ] Run a burst of authenticated WebDAV operations and confirm `last_used`
+  persistence does not rewrite the whole config for every request and data is
+  flushed on stop.
+- [ ] Try folder names `Docs` and `docs`, and a folder named `C++ Notes` from the
+  SAF picker. Duplicate handling and `+` preservation must match the chosen
+  case-sensitivity rule.
+- [ ] Use an emoji device name and exercise sync-session/history display; verify
+  the JNI boundary preserves it. Confirm unsupported SD-card/`home:` paths behave
+  as documented.
+- [ ] Send a GET to `/api/heartbeat` and verify it is rejected; exercise the sync
+  endpoints under repeated invalid requests and verify rate limiting.
+
+### Review Iteration 23 — CLI/Daemon Correctness
+- [ ] Start pairing and mount operations while polling the GNOME menu; the menu
+  must stay responsive and return device status promptly.
+- [ ] Run `apsu sync --map` while the daemon is saving client configuration; both
+  updates must survive and the config file must remain valid JSON.
+- [ ] Pair two phones, then mount/status/sync each one. Requests must use the token
+  belonging to that device; removing or renaming one device must not silently use
+  the other device's token.
+- [ ] Interrupt an upload (network loss or kill the sync process), then retry. The
+  final file must be complete, with no partial file masquerading as synced and no
+  leftover temporary files.
+- [ ] Trigger a mass deletion of more than half of the mapped tree, including
+  directories. It must be blocked by default, and the documented override must
+  work explicitly.
+- [ ] Corrupt `client_config.json` and run directory/status/sync commands; they must
+  report the unreadable config and a repair hint instead of pretending there are
+  no devices.
+
+### Review Iteration 24 — Android Background Reliability
+- [ ] Exercise heavy status/history/config refreshes and JNI calls while watching
+  the UI; the main thread must remain responsive.
+- [ ] Stop the server from the UI and from a background state. `dumpsys activity
+  services`, power, and Wi-Fi lock dumps must show no residual Apsu service or
+  locks.
+- [ ] Repeat the BUG-5 screen-off test and verify the notification updates only
+  when its content changes. Switch the app language EN→RU and confirm the channel
+  label follows.
+- [ ] Install a build without the native ABI library; the app must show a readable
+  localized "engine unavailable" state instead of crashing.
+- [ ] Set a device name containing quotes/backslashes, confirm the first-run config
+  is valid JSON, and verify the status URL uses the runtime port.
+- [ ] Test an SD-card/non-primary SAF folder across reboot, an 8-hour screen-off
+  session on Android 14/15, content descriptions with TalkBack, and the system
+  per-app language setting.
+
+### Review Iteration 25 — GNOME Lifecycle and Cleanup
+- [ ] Restart `apsu.service` five times while the menu is open. There must be no
+  duplicate handlers, duplicate "Sync completed" actions, or Shell exceptions.
+- [ ] Disable the extension while mounted and syncing. Confirm the fallback daemon
+  child is stopped, no orphan `apsu daemon` remains, and the documented mount
+  policy is followed.
+- [ ] Open Pair, Sync Settings, and Sync History, then close each immediately while
+  the daemon is slow; no callback may touch destroyed widgets.
+- [ ] Use the folder picker on Wayland with no Xwayland, close it mid-operation, and
+  confirm no zombie `zenity` process or X11-only failure.
+- [ ] Enable another extension with a Quick Settings toggle and disable Apsu; the
+  foreign toggle must survive.
+- [ ] Confirm D-Bus methods match the checked-in interface, no developer fallback
+  IP is used when no device is selected, and non-six-digit PINs are rejected.
+
+### Review Iteration 26 — Contracts, Localization, and Structured UI
+- [ ] Switch the GNOME session and Android app to Russian and walk through menu,
+  Quick Settings, dialogs, sync status, and history. No hardcoded English status
+  prose should remain (where localization is approved by D2).
+- [ ] Compare the same completed sync session on Android and GNOME. Both surfaces
+  must show consistent status, counters, finish time, and event semantics.
+- [ ] Enter invalid PINs (wrong length, non-digits) in both clients; both must reject
+  them with the same rule.
+- [ ] Review the documented protocol/contract table against the actual payloads
+  observed in the app and logs.
+
+### Review Iteration 27 — Repository Hygiene and Verification Closure
+- [ ] Confirm no stale build metadata or root extension zip remains in the working
+  tree, and the root extension package (if retained) contains the current APIs.
+- [ ] Push a branch/PR and record the first remote CI run, including artifact upload
+  and any runner-specific failures.
+- [ ] Run the Iteration 7 device + GNOME 45–48 pass and tick only items actually
+  verified on the real environment.
+- [ ] Move signing credentials out of the working tree, rebuild a release APK, and
+  verify it has the same signer as the previous release.
+- [ ] Confirm the version/tag/release flow is documented and the README architecture
+  wording matches the four runtime components.
+
+---
+
 ## 8. CI Verification (Iteration 6)
 
 - [ ] Pushing a branch/PR triggers all jobs in `.github/workflows/ci.yml`; Go,
@@ -387,6 +528,7 @@ they exist; use the linked sections above for the concrete checklists.
 | Real mDNS/subnet discovery, pairing, TLS/WebDAV transfers | Sections 3 and 5 | Probe/TXT/cert/path unit tests; real LAN/device manual |
 | OEM battery/Doze/background behavior and physical ABI loading | BUG-2 checks; `logcat`/`dumpsys` evidence | No emulator/OEM automation |
 | Real Windows/macOS mounter behavior | Platform-specific mount/unmount smoke checks | Fake-command unit tests cover command construction/parsing |
+| 2027-01-02 review remediation | Review Iterations 19–27 below; real-device, GNOME, and network checks | Per-item unit/contract tests; transport, lifecycle, and UI integration manual |
 
 Automated coverage currently exists for the Go packages, Android pure logic, and
 GNOME helper modules. `./scripts/test.sh` and CI enforce coverage floors and fail on
