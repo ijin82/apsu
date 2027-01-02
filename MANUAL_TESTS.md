@@ -38,6 +38,13 @@
   released at screen-off and HTTP/mDNS became unreachable within about a minute.
   The extended background-survival item remains unchecked and BUG-2 root-cause
   investigation is still open.
+- 2027-01-02 — GNOME Shell 48.5: `apsu@ijin82.github.com` is enabled and active,
+  the legacy `apsu@ijin.github.io` copy is absent, and the GNOME Shell log contains
+  no Apsu errors. The top-bar indicator menu opens and shows the offline state,
+  and the Quick Settings tile shows `Connection lost`. An automated click on the
+  Quick Settings tile did not stop `apsu.service`, so the daemon-toggle item stays
+  unchecked pending a manual retest. The phone was locked with a pattern, so
+  online/pairing/mount/sync GNOME checks remain open.
 
 ---
 
@@ -229,7 +236,7 @@ Test on each GNOME Shell version available (target range 45–48).
 
 - [ ] Extension installs with the expected UUID (`apsu@ijin82.github.com`), appears
   enabled, and produces no errors in the GNOME Shell log after login.
-- [ ] Only one Apsu extension is present after installation: the legacy
+- [x] Only one Apsu extension is present after installation: the legacy
   `apsu@ijin.github.io` copy is absent/disabled, so there is no duplicate top-bar
   indicator.
 - [ ] Top-bar indicator appears and reflects offline/discovered/mounted/syncing
