@@ -56,15 +56,20 @@
   the paired list with a last-accessed value, revoked it through the app, and
   confirmed the revocation survived an app restart. The revoked token returned
   `401` on `/api/auth/verify` and on a WebDAV `PROPFIND`.
+- 2027-01-02 — same device: the battery-optimization card and the storage-permission
+  card were verified by temporarily removing the battery whitelist and revoking
+  `MANAGE_EXTERNAL_STORAGE`; both grant flows opened the correct system pages,
+  refreshed the card state, and the original permissions were restored without
+  clearing app data.
 
 ---
 
 ## 1. Android Application
 
 ### Permissions and Setup
-- [ ] First launch shows the required storage-permission card and the grant button
+- [x] First launch shows the required storage-permission card and the grant button
   works for the target Android version.
-- [ ] Background/battery-optimization card opens the correct system settings page
+- [x] Background/battery-optimization card opens the correct system settings page
   and the permission state refreshes after returning to the app.
 - [x] Storage Access Framework picker opens; choosing a folder adds it to the shared
   folder list and persists after app restart.
