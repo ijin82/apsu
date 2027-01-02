@@ -3,6 +3,8 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -91,6 +93,122 @@ func TestSyncSessionStoreSupersedesActive(t *testing.T) {
 	}
 	if current := store.current(); current == nil || current.ID != "session-2" {
 		t.Fatalf("current session = %+v", current)
+	}
+}
+
+func TestSyncSessionStateMachineAndCounters(t *testing.T) {
+	store := newSyncSessionStore("")
+	store.startOwned("session-1", "Phone", "owner-a")
+
+	if _, err := store.updateOwned(SyncSessionUpdate{SessionID: "session-1", Status: stringPtr("bogus")}, "owner-a"); !errors.Is(err, ErrInvalidSyncStatus) {
+		t.Fatalf("update with bogus status error = %v", err)
+	}
+	if _, err := store.finishOwned(SyncSessionUpdate{SessionID: "session-1", Status: stringPtr(SyncStatusActive)}, "owner-a"); !errors.Is(err, ErrInvalidSyncStatus) {
+		t.Fatalf("finish with active status error = %v", err)
+	}
+
+	updated, err := store.updateOwned(SyncSessionUpdate{
+		SessionID: "session-1",
+		Created:   intPtr(-5),
+		Skipped:   intPtr(-2),
+	}, "owner-a")
+	if err != nil {
+		t.Fatalf("update with negative counters failed: %v", err)
+	}
+	if updated.Created != 0 || updated.Skipped != 0 {
+		t.Fatalf("negative counters were not clamped: %+v", updated)
+	}
+
+	finished, err := store.finishOwned(SyncSessionUpdate{
+		SessionID: "session-1",
+		Status:    stringPtr(SyncStatusCompleted),
+		Summary:   stringPtr("done"),
+	}, "owner-a")
+	if err != nil {
+		t.Fatalf("finish() failed: %v", err)
+	}
+	if finished.Status != SyncStatusCompleted || finished.FinishedAt == nil {
+		t.Fatalf("finished session = %+v", finished)
+	}
+	finishedAt := *finished.FinishedAt
+	again, err := store.finishOwned(SyncSessionUpdate{
+		SessionID: "session-1",
+		Status:    stringPtr(SyncStatusFailed),
+	}, "owner-a")
+	if err != nil {
+		t.Fatalf("idempotent finish() failed: %v", err)
+	}
+	if again.Status != SyncStatusCompleted || again.FinishedAt == nil || !again.FinishedAt.Equal(finishedAt) {
+		t.Fatalf("idempotent finish changed session: %+v", again)
+	}
+	if _, err := store.updateOwned(SyncSessionUpdate{SessionID: "session-1"}, "owner-a"); !errors.Is(err, ErrSyncSessionTerminal) {
+		t.Fatalf("update after finish error = %v", err)
+	}
+	if _, err := store.startOwned("session-1", "Phone", "owner-a"); !errors.Is(err, ErrSyncSessionExists) {
+		t.Fatalf("duplicate start error = %v", err)
+	}
+}
+
+func TestSyncSessionOwnerScoping(t *testing.T) {
+	store := newSyncSessionStore("")
+	if _, err := store.startOwned("session-1", "Phone", "owner-a"); err != nil {
+		t.Fatalf("startOwned() failed: %v", err)
+	}
+	if _, err := store.updateOwned(SyncSessionUpdate{SessionID: "session-1"}, "owner-b"); !errors.Is(err, ErrSyncSessionForbidden) {
+		t.Fatalf("foreign update error = %v", err)
+	}
+	if _, err := store.finishOwned(SyncSessionUpdate{SessionID: "session-1"}, "owner-b"); !errors.Is(err, ErrSyncSessionForbidden) {
+		t.Fatalf("foreign finish error = %v", err)
+	}
+	if _, err := store.startOwned("session-1", "Phone", "owner-b"); !errors.Is(err, ErrSyncSessionForbidden) {
+		t.Fatalf("foreign duplicate start error = %v", err)
+	}
+	if store.currentForOwner("owner-b") != nil {
+		t.Fatal("currentForOwner() leaked another owner's session")
+	}
+	if current := store.currentForOwner("owner-a"); current == nil || current.ID != "session-1" {
+		t.Fatalf("currentForOwner(owner-a) = %+v", current)
+	}
+}
+
+func TestSyncSessionCaps(t *testing.T) {
+	store := newSyncSessionStore("")
+	now := time.Now().UTC()
+	store.mu.Lock()
+	for i := 0; i < MaxSyncSessions+3; i++ {
+		id := fmt.Sprintf("session-%02d", i)
+		store.sessions[id] = &SyncSession{
+			ID:        id,
+			Status:    SyncStatusCompleted,
+			StartedAt: now.Add(time.Duration(i) * time.Second),
+			UpdatedAt: now.Add(time.Duration(i) * time.Second),
+		}
+	}
+	store.currentID = "session-00"
+	store.rotateLocked()
+	store.mu.Unlock()
+
+	if len(store.sessions) != MaxSyncSessions {
+		t.Fatalf("rotateLocked() left %d sessions, want %d", len(store.sessions), MaxSyncSessions)
+	}
+	if _, ok := store.sessions["session-00"]; !ok {
+		t.Fatal("rotateLocked() evicted the active session")
+	}
+
+	store = newSyncSessionStore("")
+	if _, err := store.startOwned("events", "Phone", "owner"); err != nil {
+		t.Fatalf("startOwned(events) failed: %v", err)
+	}
+	events := make([]SyncEvent, MaxSyncEventsPerSession+10)
+	for i := range events {
+		events[i] = SyncEvent{Timestamp: now, Operation: "CREATE FILE"}
+	}
+	updated, err := store.updateOwned(SyncSessionUpdate{SessionID: "events", Events: events}, "owner")
+	if err != nil {
+		t.Fatalf("updateOwned(events) failed: %v", err)
+	}
+	if len(updated.Events) != MaxSyncEventsPerSession {
+		t.Fatalf("event cap = %d, want %d", len(updated.Events), MaxSyncEventsPerSession)
 	}
 }
 
@@ -323,5 +441,92 @@ func TestSyncSessionEndpoints(t *testing.T) {
 	unknownResp.Body.Close()
 	if unknownResp.StatusCode != http.StatusNotFound {
 		t.Fatalf("unknown session update status = %d, want 404", unknownResp.StatusCode)
+	}
+}
+
+func TestSyncSessionOwnershipOnEndpoints(t *testing.T) {
+	_, pairingMgr, srv, _, _ := setupTestEnv(t)
+	if err := srv.Start(); err != nil {
+		t.Fatalf("failed to start server: %v", err)
+	}
+	defer srv.Stop()
+
+	pairToken := func(name string) string {
+		t.Helper()
+		pin, _ := pairingMgr.GeneratePIN()
+		token, err := pairingMgr.ValidatePINAndPair(pin, name)
+		if err != nil {
+			t.Fatalf("pairing %s failed: %v", name, err)
+		}
+		return token
+	}
+	ownerA := pairToken("Owner A")
+	ownerB := pairToken("Owner B")
+	baseURL := "http://127.0.0.1:" + httpPortString(srv.Port())
+	client := &http.Client{}
+	post := func(token, path, body string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, baseURL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("failed to build request: %v", err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("request %s failed: %v", path, err)
+		}
+		return resp
+	}
+
+	startResp := post(ownerA, "/api/sync/session/start", `{"session_id":"shared","device_name":"\u001b[31mOwner A"}`)
+	var started SyncSession
+	if err := json.NewDecoder(startResp.Body).Decode(&started); err != nil {
+		t.Fatalf("failed to decode start response: %v", err)
+	}
+	startResp.Body.Close()
+	if startResp.StatusCode != http.StatusOK || started.ID != "shared" {
+		t.Fatalf("owner A start = status=%d session=%+v", startResp.StatusCode, started)
+	}
+	if strings.ContainsAny(started.DeviceName, "\x1b\n") || strings.Contains(started.DeviceName, "[31m") == false {
+		t.Fatalf("device name was not sanitized: %q", started.DeviceName)
+	}
+
+	foreignStart := post(ownerB, "/api/sync/session/start", `{"session_id":"shared","device_name":"Owner B"}`)
+	foreignStart.Body.Close()
+	if foreignStart.StatusCode != http.StatusConflict {
+		t.Fatalf("foreign start status = %d, want 409", foreignStart.StatusCode)
+	}
+	foreignUpdate := post(ownerB, "/api/sync/session/update", `{"session_id":"shared","folder":"Music"}`)
+	foreignUpdate.Body.Close()
+	if foreignUpdate.StatusCode != http.StatusConflict {
+		t.Fatalf("foreign update status = %d, want 409", foreignUpdate.StatusCode)
+	}
+	foreignFinish := post(ownerB, "/api/sync/session/finish", `{"session_id":"shared","status":"completed"}`)
+	foreignFinish.Body.Close()
+	if foreignFinish.StatusCode != http.StatusConflict {
+		t.Fatalf("foreign finish status = %d, want 409", foreignFinish.StatusCode)
+	}
+
+	curReq, _ := http.NewRequest(http.MethodGet, baseURL+"/api/sync/session/current", nil)
+	curReq.Header.Set("Authorization", "Bearer "+ownerB)
+	curResp, err := client.Do(curReq)
+	if err != nil {
+		t.Fatalf("foreign current request failed: %v", err)
+	}
+	curResp.Body.Close()
+	if curResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("foreign current status = %d, want 204", curResp.StatusCode)
+	}
+
+	ownerCurrent, _ := http.NewRequest(http.MethodGet, baseURL+"/api/sync/session/current", nil)
+	ownerCurrent.Header.Set("Authorization", "Bearer "+ownerA)
+	ownerCurrentResp, err := client.Do(ownerCurrent)
+	if err != nil {
+		t.Fatalf("owner current request failed: %v", err)
+	}
+	ownerCurrentResp.Body.Close()
+	if ownerCurrentResp.StatusCode != http.StatusOK {
+		t.Fatalf("owner current status = %d, want 200", ownerCurrentResp.StatusCode)
 	}
 }

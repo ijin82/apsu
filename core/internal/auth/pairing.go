@@ -119,7 +119,7 @@ func (p *PairingManager) ValidatePINAndPair(pin, deviceName string) (string, err
 	token := hex.EncodeToString(b)
 
 	// Sanitize and limit deviceName to prevent config bloat or UI corruption
-	deviceName = sanitizeDeviceName(deviceName)
+	deviceName = SanitizeDeviceName(deviceName)
 
 	if err := p.store.AddTrustedDevice(token, deviceName); err != nil {
 		return "", fmt.Errorf("failed to store trusted device: %w", err)
@@ -128,8 +128,8 @@ func (p *PairingManager) ValidatePINAndPair(pin, deviceName string) (string, err
 	return token, nil
 }
 
-// sanitizeDeviceName strips control characters, normalizes whitespace, and truncates to 64 runes
-func sanitizeDeviceName(input string) string {
+// SanitizeDeviceName strips control characters, normalizes whitespace, and truncates to 64 runes.
+func SanitizeDeviceName(input string) string {
 	var builder strings.Builder
 	for _, r := range strings.TrimSpace(input) {
 		if unicode.IsControl(r) {

@@ -12,6 +12,7 @@ import (
 const fakeCommandScript = `#!/bin/sh
 if [ -n "${FAKE_LOG:-}" ]; then printf '%s\n' "$*" >> "$FAKE_LOG"; fi
 if [ -n "${FAKE_STDIN:-}" ]; then cat >> "$FAKE_STDIN"; fi
+if [ -n "${FAKE_ENV_LOG:-}" ]; then printf '%s\n' "${APSU_WEBDAV_TOKEN:-}" > "$FAKE_ENV_LOG"; fi
 if [ -n "${FAKE_OUTPUT:-}" ]; then printf '%s' "$FAKE_OUTPUT"; fi
 exit "${FAKE_EXIT:-0}"
 `
@@ -244,7 +245,9 @@ func TestDarwinMounter(t *testing.T) {
 
 	t.Run("mount success", func(t *testing.T) {
 		logPath := filepath.Join(t.TempDir(), "log")
+		envLogPath := filepath.Join(t.TempDir(), "env")
 		t.Setenv("FAKE_LOG", logPath)
+		t.Setenv("FAKE_ENV_LOG", envLogPath)
 		t.Setenv("FAKE_STDIN", "")
 		t.Setenv("FAKE_EXIT", "0")
 		t.Setenv("FAKE_OUTPUT", "")
@@ -253,8 +256,18 @@ func TestDarwinMounter(t *testing.T) {
 			t.Fatalf("Mount() failed: %v", err)
 		}
 		logText := readLog(t, logPath)
-		if !strings.Contains(logText, "mount volume") || !strings.Contains(logText, "http://apsu:secret-token@192.168.1.5:8484/") {
+		if !strings.Contains(logText, "mount volume") || !strings.Contains(logText, "system attribute") {
 			t.Fatalf("Mount() args = %q", logText)
+		}
+		if strings.Contains(logText, "secret-token") {
+			t.Fatalf("Mount() leaked the token in argv: %q", logText)
+		}
+		envToken, err := os.ReadFile(envLogPath)
+		if err != nil {
+			t.Fatalf("failed to read fake env log: %v", err)
+		}
+		if strings.TrimSpace(string(envToken)) != "secret-token" {
+			t.Fatalf("Mount() env token = %q", string(envToken))
 		}
 	})
 

@@ -413,9 +413,11 @@ upgrade behavior.
   and a very long value. History and UI must be safe and bounded.
 - [ ] On macOS/CLI mount paths, inspect process arguments and shell history while
   authenticating; tokens and PINs must not appear there.
+- [ ] Run `apsu pair --pin ...` and confirm the warning about shell history/process
+  arguments; use `APSU_PIN` or the interactive prompt for a normal pairing.
 - [ ] Verify a finished session rejects a transition back to active, and repeating
-  finish is idempotent. If D6 requires closing the VFS TOCTOU window, attempt a
-  directory-to-symlink swap and confirm access stays inside the shared root.
+  finish is idempotent. Confirm the README documents the residual VFS symlink
+  TOCTOU risk and that paired writers are trusted.
 
 ### Review Iteration 22 — Core Durability, Consistency, and Cleanup
 - [ ] Truncate/corrupt `apsu_config.json` (or simulate a power loss during write)

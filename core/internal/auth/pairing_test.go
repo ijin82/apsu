@@ -58,6 +58,19 @@ func TestPairingManager_Success(t *testing.T) {
 	}
 }
 
+func TestSanitizeDeviceName(t *testing.T) {
+	if got := SanitizeDeviceName("\x1b[31mPhone\x00\n"); got != "[31mPhone" {
+		t.Fatalf("SanitizeDeviceName(control chars) = %q", got)
+	}
+	if got := SanitizeDeviceName("   "); got != "Unknown PC" {
+		t.Fatalf("SanitizeDeviceName(blank) = %q", got)
+	}
+	long := strings.Repeat("😀", 80)
+	if got := SanitizeDeviceName(long); len([]rune(got)) != 64 {
+		t.Fatalf("SanitizeDeviceName(long) rune length = %d, want 64", len([]rune(got)))
+	}
+}
+
 func TestPairingManager_BruteForceLockout(t *testing.T) {
 	store := setupTestStore(t)
 	mgr := NewPairingManager(store)

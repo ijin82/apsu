@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"net"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -134,10 +135,11 @@ func (d *darwinMounter) Mount(ip string, port int, token string) error {
 	if err := validateHostAndPort(ip, port); err != nil {
 		return err
 	}
-	cleanToken := strings.ReplaceAll(token, `\`, `\\`)
-	cleanToken = strings.ReplaceAll(cleanToken, `"`, `\"`)
-	url := fmt.Sprintf("http://apsu:%s@%s:%d/", cleanToken, ip, port)
-	cmd := exec.Command("osascript", "-e", fmt.Sprintf(`mount volume "%s"`, url))
+	script := fmt.Sprintf(`set tok to system attribute "APSU_WEBDAV_TOKEN"
+set u to "http://apsu:" & tok & "@%s:%d/"
+mount volume u`, ip, port)
+	cmd := exec.Command("osascript", "-e", script)
+	cmd.Env = append(os.Environ(), "APSU_WEBDAV_TOKEN="+token)
 	return cmd.Run()
 }
 

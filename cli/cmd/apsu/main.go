@@ -97,6 +97,12 @@ var pairCmd = &cobra.Command{
 		}
 
 		pin := pairPIN
+		if pin != "" {
+			fmt.Println("⚠️ Passing --pin exposes the PIN in shell history and process arguments; prefer APSU_PIN or the interactive prompt.")
+		}
+		if pin == "" {
+			pin = strings.TrimSpace(os.Getenv("APSU_PIN"))
+		}
 		if pin == "" {
 			fmt.Print("Enter the 6-digit PIN shown on phone: ")
 			reader := bufio.NewReader(os.Stdin)

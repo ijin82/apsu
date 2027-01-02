@@ -65,6 +65,11 @@ The project is structured as a monorepo containing:
   provide a way to pin Apsu's self-signed certificate from the daemon. Sync and API
   traffic use the pinned TLS channel; a future mount implementation must add an
   explicit GVfs certificate-trust flow before switching the mount URI to `davs://`.
+- **Residual VFS risk:** path resolution checks symlinks before opening the target.
+  A paired device that can write inside a shared folder could race a directory
+  replacement between that check and the final file operation. The current threat
+  model treats paired devices as trusted; use dedicated folders and do not grant
+  write access to untrusted paired clients if stronger isolation is required.
 
 ## Building from Source
 

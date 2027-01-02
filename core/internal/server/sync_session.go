@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -9,6 +10,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"apsu/core/internal/auth"
 )
 
 const (
@@ -22,6 +25,14 @@ const (
 	SyncSessionStaleAfter   = 2 * time.Minute
 	MaxSyncSessions         = 20
 	MaxSyncEventsPerSession = 2000
+)
+
+var (
+	ErrSyncSessionNotFound  = errors.New("sync session not found")
+	ErrSyncSessionExists    = errors.New("sync session already exists")
+	ErrSyncSessionForbidden = errors.New("sync session belongs to another device")
+	ErrSyncSessionTerminal  = errors.New("sync session is already finished")
+	ErrInvalidSyncStatus    = errors.New("invalid sync session status")
 )
 
 type SyncEvent struct {
@@ -51,6 +62,7 @@ type SyncSession struct {
 	Summary      string      `json:"summary,omitempty"`
 	Error        string      `json:"error,omitempty"`
 	Events       []SyncEvent `json:"events,omitempty"`
+	OwnerHash    string      `json:"-"`
 }
 
 type SyncSessionUpdate struct {
@@ -162,12 +174,23 @@ func (s *syncSessionStore) saveLocked() {
 }
 
 func (s *syncSessionStore) start(id, deviceName string) *SyncSession {
+	session, _ := s.startOwned(id, deviceName, "")
+	return session
+}
+
+func (s *syncSessionStore) startOwned(id, deviceName, ownerHash string) (*SyncSession, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	now := time.Now().UTC()
 	if id == "" {
 		id = fmt.Sprintf("sync-%d", now.UnixNano())
+	}
+	if existing, ok := s.sessions[id]; ok {
+		if existing.OwnerHash != "" && ownerHash != "" && existing.OwnerHash != ownerHash {
+			return nil, ErrSyncSessionForbidden
+		}
+		return nil, ErrSyncSessionExists
 	}
 	if current, ok := s.sessions[s.currentID]; ok && current.Status == SyncStatusActive {
 		current.Status = SyncStatusInterrupted
@@ -181,21 +204,40 @@ func (s *syncSessionStore) start(id, deviceName string) *SyncSession {
 		Status:     SyncStatusActive,
 		StartedAt:  now,
 		UpdatedAt:  now,
+		OwnerHash:  ownerHash,
 	}
 	s.sessions[id] = session
 	s.currentID = id
 	s.rotateLocked()
 	s.saveLocked()
-	return cloneSyncSession(session)
+	return cloneSyncSession(session), nil
 }
 
 func (s *syncSessionStore) update(update SyncSessionUpdate) (*SyncSession, error) {
+	return s.updateOwned(update, "")
+}
+
+func (s *syncSessionStore) updateOwned(update SyncSessionUpdate, ownerHash string) (*SyncSession, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	session, ok := s.sessions[update.SessionID]
 	if !ok {
-		return nil, fmt.Errorf("sync session not found")
+		return nil, ErrSyncSessionNotFound
+	}
+	if ownerHash != "" && session.OwnerHash != "" && session.OwnerHash != ownerHash {
+		return nil, ErrSyncSessionForbidden
+	}
+	if isTerminalSyncStatus(session.Status) {
+		return nil, ErrSyncSessionTerminal
+	}
+	if update.Status != nil {
+		if !isValidSyncStatus(*update.Status) {
+			return nil, ErrInvalidSyncStatus
+		}
+		if *update.Status != session.Status {
+			return nil, fmt.Errorf("%w: update cannot change session status", ErrInvalidSyncStatus)
+		}
 	}
 	applySyncSessionUpdate(session, update)
 	session.UpdatedAt = time.Now().UTC()
@@ -204,12 +246,25 @@ func (s *syncSessionStore) update(update SyncSessionUpdate) (*SyncSession, error
 }
 
 func (s *syncSessionStore) finish(update SyncSessionUpdate) (*SyncSession, error) {
+	return s.finishOwned(update, "")
+}
+
+func (s *syncSessionStore) finishOwned(update SyncSessionUpdate, ownerHash string) (*SyncSession, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	session, ok := s.sessions[update.SessionID]
 	if !ok {
-		return nil, fmt.Errorf("sync session not found")
+		return nil, ErrSyncSessionNotFound
+	}
+	if ownerHash != "" && session.OwnerHash != "" && session.OwnerHash != ownerHash {
+		return nil, ErrSyncSessionForbidden
+	}
+	if update.Status != nil && (!isValidSyncStatus(*update.Status) || *update.Status == SyncStatusActive) {
+		return nil, ErrInvalidSyncStatus
+	}
+	if isTerminalSyncStatus(session.Status) {
+		return cloneSyncSession(session), nil
 	}
 	applySyncSessionUpdate(session, update)
 	now := time.Now().UTC()
@@ -224,6 +279,19 @@ func (s *syncSessionStore) finish(update SyncSessionUpdate) (*SyncSession, error
 	return cloneSyncSession(session), nil
 }
 
+func isValidSyncStatus(status string) bool {
+	switch status {
+	case SyncStatusActive, SyncStatusCompleted, SyncStatusWarning, SyncStatusFailed, SyncStatusSkipped, SyncStatusInterrupted:
+		return true
+	default:
+		return false
+	}
+}
+
+func isTerminalSyncStatus(status string) bool {
+	return status != "" && status != SyncStatusActive
+}
+
 func applySyncSessionUpdate(session *SyncSession, update SyncSessionUpdate) {
 	if update.Status != nil {
 		session.Status = *update.Status
@@ -235,25 +303,25 @@ func applySyncSessionUpdate(session *SyncSession, update SyncSessionUpdate) {
 		session.CurrentItem = *update.CurrentItem
 	}
 	if update.Created != nil {
-		session.Created = *update.Created
+		session.Created = nonNegative(*update.Created)
 	}
 	if update.Updated != nil {
-		session.Updated = *update.Updated
+		session.Updated = nonNegative(*update.Updated)
 	}
 	if update.Deleted != nil {
-		session.Deleted = *update.Deleted
+		session.Deleted = nonNegative(*update.Deleted)
 	}
 	if update.Skipped != nil {
-		session.Skipped = *update.Skipped
+		session.Skipped = nonNegative(*update.Skipped)
 	}
 	if update.Errors != nil {
-		session.Errors = *update.Errors
+		session.Errors = nonNegative(*update.Errors)
 	}
 	if update.TotalOps != nil {
-		session.TotalOps = *update.TotalOps
+		session.TotalOps = nonNegative(*update.TotalOps)
 	}
 	if update.ProcessedOps != nil {
-		session.ProcessedOps = *update.ProcessedOps
+		session.ProcessedOps = nonNegative(*update.ProcessedOps)
 	}
 	if update.Summary != nil {
 		session.Summary = *update.Summary
@@ -269,10 +337,31 @@ func applySyncSessionUpdate(session *SyncSession, update SyncSessionUpdate) {
 	}
 }
 
+func nonNegative(value int) int {
+	if value < 0 {
+		return 0
+	}
+	return value
+}
+
 func (s *syncSessionStore) current() *SyncSession {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.currentLocked()
+}
 
+func (s *syncSessionStore) currentForOwner(ownerHash string) *SyncSession {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	session := s.currentLocked()
+	if session != nil && ownerHash != "" && session.OwnerHash != "" && session.OwnerHash != ownerHash {
+		return nil
+	}
+	return session
+}
+
+func (s *syncSessionStore) currentLocked() *SyncSession {
 	session, ok := s.sessions[s.currentID]
 	if !ok {
 		return nil
@@ -326,20 +415,17 @@ func (s *syncSessionStore) clear() int {
 }
 
 func (s *syncSessionStore) rotateLocked() {
-	if len(s.sessions) <= MaxSyncSessions {
-		return
-	}
-	list := make([]*SyncSession, 0, len(s.sessions))
-	for _, session := range s.sessions {
-		list = append(list, session)
-	}
-	sort.Slice(list, func(i, j int) bool {
-		return list[i].StartedAt.Before(list[j].StartedAt)
-	})
 	for len(s.sessions) > MaxSyncSessions {
-		oldest := list[0]
-		list = list[1:]
-		if oldest.ID == s.currentID {
+		var oldest *SyncSession
+		for _, session := range s.sessions {
+			if session.ID == s.currentID {
+				continue
+			}
+			if oldest == nil || session.StartedAt.Before(oldest.StartedAt) {
+				oldest = session
+			}
+		}
+		if oldest == nil {
 			break
 		}
 		delete(s.sessions, oldest.ID)
@@ -369,7 +455,8 @@ func (s *Server) ClearSyncHistory() int {
 
 func (s *Server) handleSyncSessionStart(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	if !s.authenticateRequest(r) {
+	owner, ok := s.authenticateDevice(r)
+	if !ok {
 		writeJSONError(w, http.StatusUnauthorized, "unauthorized: valid token required")
 		return
 	}
@@ -384,13 +471,23 @@ func (s *Server) handleSyncSessionStart(w http.ResponseWriter, r *http.Request) 
 		writeJSONError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	session := s.syncSessions.start(request.SessionID, request.DeviceName)
+	request.DeviceName = auth.SanitizeDeviceName(request.DeviceName)
+	session, err := s.syncSessions.startOwned(request.SessionID, request.DeviceName, owner)
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, ErrSyncSessionExists) || errors.Is(err, ErrSyncSessionForbidden) {
+			status = http.StatusConflict
+		}
+		writeJSONError(w, status, err.Error())
+		return
+	}
 	_ = json.NewEncoder(w).Encode(session)
 }
 
 func (s *Server) handleSyncSessionUpdate(w http.ResponseWriter, r *http.Request, finish bool) {
 	w.Header().Set("Content-Type", "application/json")
-	if !s.authenticateRequest(r) {
+	owner, ok := s.authenticateDevice(r)
+	if !ok {
 		writeJSONError(w, http.StatusUnauthorized, "unauthorized: valid token required")
 		return
 	}
@@ -412,12 +509,21 @@ func (s *Server) handleSyncSessionUpdate(w http.ResponseWriter, r *http.Request,
 	var session *SyncSession
 	var err error
 	if finish {
-		session, err = s.syncSessions.finish(update)
+		session, err = s.syncSessions.finishOwned(update, owner)
 	} else {
-		session, err = s.syncSessions.update(update)
+		session, err = s.syncSessions.updateOwned(update, owner)
 	}
 	if err != nil {
-		writeJSONError(w, http.StatusNotFound, err.Error())
+		status := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, ErrSyncSessionNotFound):
+			status = http.StatusNotFound
+		case errors.Is(err, ErrSyncSessionForbidden), errors.Is(err, ErrSyncSessionTerminal), errors.Is(err, ErrSyncSessionExists):
+			status = http.StatusConflict
+		case errors.Is(err, ErrInvalidSyncStatus):
+			status = http.StatusBadRequest
+		}
+		writeJSONError(w, status, err.Error())
 		return
 	}
 	_ = json.NewEncoder(w).Encode(session)
@@ -425,7 +531,8 @@ func (s *Server) handleSyncSessionUpdate(w http.ResponseWriter, r *http.Request,
 
 func (s *Server) handleSyncSessionCurrent(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	if !s.authenticateRequest(r) {
+	owner, ok := s.authenticateDevice(r)
+	if !ok {
 		writeJSONError(w, http.StatusUnauthorized, "unauthorized: valid token required")
 		return
 	}
@@ -434,7 +541,7 @@ func (s *Server) handleSyncSessionCurrent(w http.ResponseWriter, r *http.Request
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	session := s.syncSessions.current()
+	session := s.syncSessions.currentForOwner(owner)
 	if session == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return

@@ -487,6 +487,13 @@ func (s *Server) recordFailedAuth(ip string) {
 }
 
 func (s *Server) authenticateRequest(r *http.Request) bool {
+	_, ok := s.authenticateDevice(r)
+	return ok
+}
+
+// authenticateDevice returns the stable hash of the authenticated device token.
+// It is used to scope sync sessions to the client that started them.
+func (s *Server) authenticateDevice(r *http.Request) (string, bool) {
 	ip := getClientIP(r)
 
 	var providedToken string
@@ -506,15 +513,15 @@ func (s *Server) authenticateRequest(r *http.Request) bool {
 	if hasCreds {
 		if providedToken != "" && s.pairingMgr.IsTokenValid(providedToken) {
 			s.touchClientActivity()
-			return true
+			return storage.HashToken(providedToken), true
 		}
 		// Invalid credentials explicitly supplied: record failed attempt towards rate limit
 		s.recordFailedAuth(ip)
-		return false
+		return "", false
 	}
 
 	// No credentials supplied (challenge probe or anonymous ping): do not count as failed auth
-	return false
+	return "", false
 }
 
 func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {

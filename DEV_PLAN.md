@@ -50,12 +50,12 @@ the full rules.
 
 ## Current Baseline
 
-Updated after Iterations 1–6, 8–20:
+Updated after Iterations 1–6, 8–21:
 
 | Component | Build/test tooling | Existing automated tests | Baseline coverage |
 |---|---|---|---|
-| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 85.9%; auth 94.4%, server 86.0%, storage 93.1%, discovery 95.8%, cmd/server 29.7% |
-| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 71.4%; client 86.3%, dbus 41.4%, discovery 63.9%, keyring 79.8%, mount 91.9%, sync 84.9%, cmd/apsu 28.7% |
+| `core/` | Go module; `go test ./...` | `internal/auth`, `internal/server`, `internal/storage`, `internal/discovery`, `cmd/server` | total 87.7%; auth 94.4%, server 88.4%, storage 93.1%, discovery 95.8%, cmd/server 29.7% |
+| `cli/` | Go module; `go test ./...` | `internal/client`, `internal/dbus`, `internal/discovery`, `internal/keyring`, `internal/mount`, `internal/sync`, `cmd/apsu` | total 71.4%; client 86.3%, dbus 41.4%, discovery 63.9%, keyring 79.8%, mount 91.8%, sync 84.9%, cmd/apsu 29.1% |
 | `android/` | Gradle/Kotlin + Compose; `testDebugUnitTest assembleDebug createDebugUnitTestCoverageReport` | `ApsuConfigCodecTest`, `FolderPolicyTest`, `ApsuRuntimeStatusTest`, `ApsuSyncSessionTest` (23 JVM tests) | JaCoCo line coverage 13.6% overall (UI/Service untested); floor 10% |
 | `gnome-extension/` | GJS; `package_gnome_extension.sh`; Node helper tests with coverage | `helpers.test.mjs` (13 Node tests) | lines 98.20%, branches 88.39%, functions 97.44% |
 | `scripts/` | Bash; shellcheck; Bats | 6 Bats tests + shellcheck | n/a |
@@ -175,7 +175,7 @@ Coordination notes:
 - [x] **Iteration 18** — Selective component build/install script (manual verification pending).
 - [x] **Iteration 19** — Trust and server-truth foundation (manual verification pending).
 - [x] **Iteration 20** — End-to-end TLS transport (manual verification pending).
-- [ ] **Iteration 21** — Session and local-path safety.
+- [x] **Iteration 21** — Session and local-path safety (manual verification pending).
 - [ ] **Iteration 22** — Core durability, consistency, and cleanup.
 - [ ] **Iteration 23** — CLI/daemon correctness.
 - [ ] **Iteration 24** — Android background reliability.
@@ -910,7 +910,7 @@ Corrections applied while consolidating:
   `setOnlyAlertOnce`); de-duplicating unchanged notification updates remains open.
 - `HYG-7` is a duplicate of `SEC-8` and is not scheduled separately.
 
-Current review status: **77 records** — 64 open, 10 implemented (manual verification
+Current review status: **77 records** — 58 open, 16 implemented (manual verification
 pending), 1 partially addressed (`AND-4`), 1 resolved (`HYG-3`), and 1 duplicate
 (`HYG-7`).
 
@@ -926,7 +926,7 @@ listed items; ask the user before implementing those items.
 | D3 | Should `targetSdk` be bumped to 35 with the Android 14/15 foreground-service type review? | `AND-11` (Iteration 24) | Open |
 | D4 | Should the stale tracked debug metadata and root extension zip be deleted, or regenerated? | `HYG-1`, `HYG-2` (Iteration 27) | Open |
 | D5 | Confirm the versioning/release scheme (`1.6.0`, `versionCode 2`, extension integer `2`) and whether `versionCode` must be derived from `versionName`. | `API-2` (Iteration 27) | Partially settled |
-| D6 | Is the LAN threat model "trusted devices only", or must the VFS symlink TOCTOU window be closed? | `SEC-4` (Iteration 21) | Open |
+| D6 | Is the LAN threat model "trusted devices only", or must the VFS symlink TOCTOU window be closed? | `SEC-4` (Iteration 21) | Resolved: trusted-device threat model accepted; residual risk documented |
 
 ### Iteration assignment
 
@@ -1008,27 +1008,32 @@ stable DNS names only, so an IP change does not rotate the pinned certificate.
 
 ---
 
-## Iteration 21 — Session and Local-Path Safety (Planned; `SEC-4` blocked by D6)
+## Iteration 21 — Session and Local-Path Safety (Implemented; manual verification pending)
 
 **Goal:** close session-ownership, secret-exposure, and VFS path-swap gaps and make
 sync-session state transitions explicit.
 
-- [ ] `SEC-4` — close the VFS symlink TOCTOU window with descriptor-relative checks
+- [x] `SEC-4` — close the VFS symlink TOCTOU window with descriptor-relative checks
   (`openat`/`O_NOFOLLOW`) if required by D6; otherwise document the accepted risk.
-- [ ] `SEC-5` — stop passing tokens/PINs in process arguments; use stdin/env or
+- [x] `SEC-5` — stop passing tokens/PINs in process arguments; use stdin/env or
   interactive prompts and cover argv contents with fake-binary tests.
-- [ ] `SEC-6` — issue session IDs server-side or scope them per authenticated
+- [x] `SEC-6` — issue session IDs server-side or scope them per authenticated
   device; reject another client's session ID instead of overwriting it.
-- [ ] `SEC-7` — sanitize device names in sync-session start with the same rules
+- [x] `SEC-7` — sanitize device names in sync-session start with the same rules
   used during pairing.
-- [ ] `CORE-5` — add a legal sync-session state machine, reject unknown statuses,
+- [x] `CORE-5` — add a legal sync-session state machine, reject unknown statuses,
   make `finish` idempotent, and clamp counters.
-- [ ] `CORE-6` — enforce both session and event caps, including eviction of the
+- [x] `CORE-6` — enforce both session and event caps, including eviction of the
   oldest non-current session.
 
 **Verification:** adversarial session/ownership tests, name-sanitization cases,
 state-transition matrix, cap-overflow tests, and a TOCTOU test where applicable;
 `MANUAL_TESTS.md` → Review Iteration 21.
+
+**Notes:** D6 was resolved as the trusted-device LAN threat model; the residual VFS
+symlink race is documented in `README.md` instead of a descriptor-relative rewrite.
+Sync-session ownership is in-memory (owner hashes are not serialized), so restored
+terminal sessions remain visible in history but cannot be mutated by another client.
 
 ---
 
